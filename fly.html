@@ -16,9 +16,12 @@
   #alt{ right:22px; top:50%; transform:translateY(-60px); text-align:right; }
   .big{ font-size:30px; color:var(--hud); line-height:1; }
   .unit{ font-size:12px; opacity:.7; }
-  #thr{ left:22px; bottom:24px; width:150px; }
+  #thr{ left:22px; bottom:24px; width:160px; }
   #thrbar{ height:8px; background:rgba(255,255,255,.15); border-radius:5px; margin-top:6px; overflow:hidden; }
   #thrfill{ height:100%; width:0%; background:linear-gradient(90deg,#2bff9a,#ffd23f); }
+  #thrbtns{ display:flex; gap:6px; margin-top:7px; pointer-events:auto; }
+  #thrbtns button{ flex:1; cursor:pointer; border:1px solid rgba(143,240,192,.5); background:rgba(143,240,192,.12); color:#8ff0c0; font:700 16px/1 'Rajdhani',sans-serif; padding:7px 0; border-radius:7px; }
+  #thrbtns button:active{ background:rgba(143,240,192,.3); }
   #hdg{ left:50%; top:16px; transform:translateX(-50%); }
   #vsi{ right:22px; bottom:24px; text-align:right; }
   #crosshair{ position:absolute; left:50%; top:50%; width:34px; height:34px; margin:-17px 0 0 -17px; }
@@ -48,7 +51,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v14</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v15</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -56,7 +59,7 @@
   <div class="box" id="spd"><span class="big" id="spdv">0</span><div class="unit">KM/H</div></div>
   <div class="box" id="alt"><span class="big" id="altv">0</span><div class="unit">M ALT</div></div>
   <div class="box" id="hdg">HDG <span id="hdgv">000</span></div>
-  <div class="box" id="thr">THROTTLE <span id="thrv">0%</span><div id="thrbar"><div id="thrfill"></div></div></div>
+  <div class="box" id="thr">THROTTLE <span id="thrv">0%</span><div id="thrbar"><div id="thrfill"></div></div><div id="thrbtns"><button id="thrdn" type="button">▼ thr</button><button id="thrup" type="button">thr ▲</button></div></div>
   <div class="box" id="vsi"><span id="vsiv">0</span><div class="unit">M/S CLIMB</div></div>
   <div id="crosshair"></div>
   <div id="msg"></div>
@@ -71,7 +74,7 @@
   <button id="go">Enter the hangar</button>
   <div class="keys">
     <div><b>On foot</b> WASD walk · mouse look · E to board</div>
-    <div><b>Flying</b> W/S throttle · ↑↓ pitch · ←→ roll · A/D yaw</div>
+    <div><b>Flying</b> W nose down · S nose up · A/D bank · Shift/Z throttle</div>
     <div><b>C</b> camera · <b>B</b> brakes · <b>R</b> reset to runway</div>
   </div>
 </div>
@@ -244,50 +247,94 @@ function placeHangar(gltf){ const o=gltf.scene; o.scale.setScalar(TUNE.hangarSca
 function placeLadder(gltf){ const o=gltf.scene; fit(o,4.0); o.rotation.y=TUNE.ladderRotY;
   const g=new THREE.Group(); g.add(o); groundObj(o); g.position.set(SP.x+TUNE.ladderOff.x, RWELEV, SP.z+TUNE.ladderOff.z); scene.add(g); }
 
-// ---------- flight model (arcade, retuned) ----------
-const P={ pos:SP.clone(), vel:new V3(), quat:new Q(), thr:0, spd:0, onGround:true };
+// ---------- flight model (F-16 style aerodynamics, ported from the Viper build) ----------
+// Controls: W/↑ nose down · S/↓ nose up · A/← bank left · D/→ bank right (hold = keep rolling)
+//           Shift throttle up · Z throttle down · Q/E rudder · B brakes
+const M_=10000, WA=27.87, G0=9.81;                 // mass (kg), wing area (m^2), gravity
+const P={ pos:SP.clone(), vel:new V3(), quat:new Q(), thr:0, spd:0, onGround:true, aoa:0, g:1 };
+const ctrl={pitch:0,roll:0,yaw:0}, ramp={p:0,r:0};
+let thrUp=false, thrDn=false;
+const _f=new V3(),_u=new V3(),_r=new V3(),_vh=new V3(),_tt=new V3(),_aa=new V3(),_ee=new THREE.Euler(),_dq=new Q();
+const kc=c=>keys[c]?1:0;
+const sos=h=>Math.max(295,340.3-0.004*Math.max(0,h));
 function fwd(){ return new V3(0,0,-1).applyQuaternion(P.quat); }
 function up(){ return new V3(0,1,0).applyQuaternion(P.quat); }
+function axes(){ _f.set(0,0,-1).applyQuaternion(P.quat); _u.set(0,1,0).applyQuaternion(P.quat); _r.set(1,0,0).applyQuaternion(P.quat); }
 function syncPlane(){ if(PLANE){ PLANE.obj.position.copy(P.pos); PLANE.obj.quaternion.copy(P.quat); } }
-function resetToRunway(){ P.pos.copy(SP); P.vel.set(0,0,0); P.thr=0; P.spd=0; P.onGround=true; P.quat.identity(); $('msg').textContent=''; syncPlane(); }
+function resetToRunway(){ P.pos.copy(SP); P.vel.set(0,0,0); P.thr=0; P.spd=0; P.onGround=true; P.quat.identity(); ctrl.pitch=ctrl.roll=ctrl.yaw=0; ramp.p=ramp.r=0; $('msg').textContent=''; syncPlane(); }
 const onRunway=(x,z)=>Math.abs(x-RWX)<RW_W/2 && z>RWZ-RW_LEN/2 && z<RWZ+RW_LEN/2;
 function flight(dt){
-  if(keys.KeyW) P.thr=clamp(P.thr+dt*0.35,0,1);
-  if(keys.KeyS) P.thr=clamp(P.thr-dt*0.5,0,1);
+  // --- control inputs (progressive: a tap is gentle, holding ramps to full) ---
+  const kp=kc('KeyS')+kc('ArrowDown')-kc('KeyW')-kc('ArrowUp');   // + = nose up
+  const kr=kc('KeyD')+kc('ArrowRight')-kc('KeyA')-kc('ArrowLeft'); // + = bank right
+  ramp.p=kp?ramp.p+dt:0; ramp.r=kr?ramp.r+dt:0;
+  const ip=clamp(kp*Math.min(1,0.35+ramp.p*1.3),-1,1);
+  const ir=clamp(kr*Math.min(1,0.18+ramp.r*1.1),-1,1);
+  const iy=clamp(kc('KeyE')-kc('KeyQ'),-1,1);
+  const sm=Math.min(1,dt*7); ctrl.pitch+=(ip-ctrl.pitch)*sm; ctrl.roll+=(ir-ctrl.roll)*sm; ctrl.yaw+=(iy-ctrl.yaw)*sm;
+  if(keys.ShiftLeft||keys.ShiftRight||thrUp) P.thr=Math.min(1.2,P.thr+dt*0.5);   // Shift / button up (past 1.0 = afterburner)
+  if(keys.KeyZ||thrDn) P.thr=Math.max(0,P.thr-dt*0.5);                            // Z / button down
   const brakes=keys.KeyB&&P.onGround;
-  const authority=clamp(P.spd/55,0,1);
-  const pitchRate=((keys.ArrowUp?1:0)-(keys.ArrowDown?1:0))*0.9*authority;
-  const rollRate =((keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0))*1.7*authority;
-  const yawRate  =((keys.KeyD?1:0)-(keys.KeyA?1:0))*0.5*(P.onGround?1:authority);
-  const dq=new Q();
-  dq.setFromAxisAngle(new V3(1,0,0),pitchRate*dt); P.quat.multiply(dq);
-  dq.setFromAxisAngle(new V3(0,0,-1),rollRate*dt); P.quat.multiply(dq);
-  dq.setFromAxisAngle(new V3(0,1,0),yawRate*dt); P.quat.multiply(dq);
-  P.quat.normalize();
-  // bank-to-turn: a banked fighter carves a turn toward its low wing (coordinated turn, not flat car steering)
-  if(!P.onGround){
-    const rightV=new V3(1,0,0).applyQuaternion(P.quat);
-    const bank=clamp(-rightV.y,-1,1);                 // >0 banked right (right wing low)
-    const turn=-bank*1.1*clamp(P.spd/70,0,1);         // yaw the nose into the turn
-    P.quat.premultiply(new Q().setFromAxisAngle(new V3(0,1,0), turn*dt));
-    P.quat.normalize();
+  axes();
+  let speed=P.vel.length();
+  if(speed>0.5) _vh.copy(P.vel).divideScalar(speed); else _vh.copy(_f);
+  const rho=1.225*Math.exp(-Math.max(0,P.pos.y)/8500), qd=0.5*rho*speed*speed;
+  const aoa=speed>5?Math.atan2(-P.vel.dot(_u),P.vel.dot(_f)):0;
+  const beta=speed>5?Math.atan2(P.vel.dot(_r),P.vel.dot(_f)):0;
+  P.aoa=aoa;
+  if(P.onGround){
+    _ee.setFromQuaternion(P.quat,'YXZ'); let yaw=_ee.y, pitch=_ee.x;
+    yaw-=(ctrl.yaw+ctrl.roll*0.6)*0.42*clamp(speed/15,0,1)*Math.max(0.25,1-speed/120)*dt;  // nosewheel steering
+    const target=(ctrl.pitch>0.1&&speed>62)?ctrl.pitch*0.22:0;                              // rotate on takeoff
+    pitch+=(target-pitch)*Math.min(1,dt*1.8);
+    P.quat.setFromEuler(_ee.set(Math.max(0,pitch),yaw,0,'YXZ'));
+  } else {
+    const auth=clamp(speed/90,0.12,1);
+    const aoaReq=clamp((M_*G0*Math.max(0,_u.y))/(Math.max(qd,500)*WA*4.6),-0.08,0.3);
+    const hold=clamp((aoaReq-aoa)*2.5,-0.35,0.35);                 // fly-by-wire holds ~1g hands-off
+    let pr=ctrl.pitch*1.15*auth+(1-Math.abs(ctrl.pitch))*hold;
+    const ad=aoa*180/Math.PI;
+    if(ad>25&&pr>0) pr*=Math.max(0,1-(ad-25)/4);                    // AoA limiter
+    if(ad>27) pr-=(ad-27)*0.05;
+    const rr=ctrl.roll*4.0*auth, yr=ctrl.yaw*0.45*auth+beta*2.0;
+    _dq.setFromEuler(_ee.set(pr*dt,-yr*dt,-rr*dt,'XYZ')); P.quat.multiply(_dq).normalize();  // body-axis rotation
   }
-  const f=fwd(), u=up();
-  const thrust=f.clone().multiplyScalar(P.thr*26);
-  const grav=new V3(0,-9.8,0);
-  const speed=P.vel.length();
-  const lift=u.clone().multiplyScalar(clamp(speed*speed*0.0023,0,13));
-  const drag=P.vel.clone().multiplyScalar(-0.02-(brakes?0.5:0));
-  const align=f.clone().multiplyScalar(speed).sub(P.vel).multiplyScalar(0.9);
-  const acc=thrust.add(grav).add(lift).add(drag).add(align);
-  P.vel.addScaledVector(acc,dt); P.pos.addScaledVector(P.vel,dt); P.spd=P.vel.length();
-  const onRw=onRunway(P.pos.x,P.pos.z);
-  const groundY=(onRw?20.3:groundAt(P.pos.x,P.pos.z));
-  if(P.pos.y<=groundY){ P.pos.y=groundY; if(P.vel.y<0)P.vel.y=0; P.onGround=true;
-    const e=new THREE.Euler().setFromQuaternion(P.quat,'YXZ'); e.x=lerp(e.x,0,0.1); e.z=lerp(e.z,0,0.2); P.quat.setFromEuler(e);
-    if(!onRw&&P.spd>45) $('msg').textContent='Off the runway — ease back onto it (R to reset)';
-    P.vel.x*=0.995; P.vel.z*=0.995;
-  } else { P.onGround=false; if(P.pos.y-groundY>6)$('msg').textContent=''; }
+  axes();
+  // --- forces: lift perpendicular to velocity (its horizontal part carves the turn when banked) ---
+  const amax=25*Math.PI/180;
+  let CL=4.6*aoa;
+  if(aoa>amax) CL=4.6*amax*Math.max(0.35,1-(aoa-amax)/(20*Math.PI/180));
+  else if(aoa<-0.6*amax) CL=-4.6*amax*0.6;
+  const L=clamp(CL*qd*WA,-3*M_*G0,9*M_*G0);
+  _tt.copy(_u).addScaledVector(_vh,-_u.dot(_vh)); if(_tt.lengthSq()>1e-6)_tt.normalize();
+  _aa.set(0,-G0,0).addScaledVector(_tt,L/M_);
+  const mach=speed/sos(P.pos.y);
+  const Cd=0.022+0.088*CL*CL+(brakes?0.5:0)+0.035*smoothT(0.88,1.08,mach);
+  _aa.addScaledVector(_vh,-Cd*qd*WA/M_);
+  const altF=Math.pow(rho/1.225,0.7), abF=Math.max(0,(P.thr-1)/0.2);
+  const T=(P.thr<=1?P.thr*80000:80000+abF*56000)*altF;
+  _aa.addScaledVector(_f,T/M_);
+  P.vel.addScaledVector(_aa,dt);
+  P.g=L/(M_*G0);
+  if(P.onGround){
+    _tt.set(_f.x,0,_f.z).normalize();
+    let gs=P.vel.dot(_tt); const br=brakes?9:0.5;
+    gs=gs>0?Math.max(0,gs-br*dt):Math.min(0,gs+br*dt);
+    const vy=Math.max(0,P.vel.y); P.vel.copy(_tt).multiplyScalar(gs); P.vel.y=vy;
+  } else { const side=P.vel.dot(_r); P.vel.addScaledVector(_r,-side*Math.min(1,dt*1.2)); }   // kill sideslip
+  P.pos.addScaledVector(P.vel,dt); P.spd=P.vel.length();
+  // --- ground contact ---
+  const onRw=onRunway(P.pos.x,P.pos.z), gnd=onRw?20.3:groundAt(P.pos.x,P.pos.z);
+  if(P.onGround){
+    if(P.pos.y<=gnd+0.02){ P.pos.y=gnd; if(P.vel.y<0)P.vel.y=0; }
+    else if(P.pos.y>gnd+0.5) P.onGround=false;
+    $('msg').textContent=(!onRw&&P.spd>50)?'Keep it on the runway to take off (R to reset)':'';
+  } else if(P.pos.y<gnd){
+    _ee.setFromQuaternion(P.quat,'YXZ'); const sink=-P.vel.y;
+    P.pos.y=gnd; P.onGround=true; if(P.vel.y<0)P.vel.y=0;
+    P.quat.setFromEuler(_ee.set(clamp(_ee.x,0,0.3),_ee.y,0,'YXZ'));
+    if(sink>22||P.spd>175) P.vel.multiplyScalar(0.55);   // hard touchdown just bleeds energy (arcade, no crash screen)
+  }
   syncPlane();
 }
 
@@ -327,7 +374,7 @@ function updateCam(dt){
 function hud(){
   $('spdv').textContent=Math.round(P.spd*3.6); $('altv').textContent=Math.round(P.pos.y);
   const hd=(Math.atan2(fwd().x,-fwd().z)*180/Math.PI+360)%360; $('hdgv').textContent=String(Math.round(hd)).padStart(3,'0');
-  $('thrv').textContent=Math.round(P.thr*100)+'%'; $('thrfill').style.width=(P.thr*100)+'%';
+  const tp=Math.round(P.thr*100); $('thrv').textContent=(P.thr>1?'AB ':'')+tp+'%'; $('thrfill').style.width=Math.min(100,tp)+'%';
   $('vsiv').textContent=(P.vel.y>=0?'+':'')+P.vel.y.toFixed(1);
 }
 
@@ -353,9 +400,14 @@ function board(){
   MODE='boarding'; $('prompt').hidden=true; $('footkeys').hidden=true; if(document.exitPointerLock) document.exitPointerLock();
   resetToRunway();
   closeCanopy(()=>{ MODE='flight'; $('hud').hidden=false; CAM.mode=0;
-    $('msg').textContent='Throttle up (W) and take off down Runway 36'; setTimeout(()=>{ if(MODE==='flight')$('msg').textContent=''; },3500); });
+    $('msg').textContent='Hold Shift (or ▲ thr) to power up, then S to rotate'; setTimeout(()=>{ if(MODE==='flight')$('msg').textContent=''; },4000); });
 }
 $('c').addEventListener('click',()=>{ if(MODE==='ground'&&!document.pointerLockElement&&$('c').requestPointerLock) $('c').requestPointerLock(); });
+['thrup','thrdn'].forEach(id=>{ const b=$(id); if(!b)return;
+  const on=e=>{ e.preventDefault(); if(id==='thrup')thrUp=true; else thrDn=true; };
+  const off=()=>{ if(id==='thrup')thrUp=false; else thrDn=false; };
+  b.addEventListener('pointerdown',on); b.addEventListener('pointerup',off); b.addEventListener('pointerleave',off); b.addEventListener('pointercancel',off);
+});
 
 // ---------- loop ----------
 let last=performance.now();
