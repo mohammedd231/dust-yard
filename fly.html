@@ -48,7 +48,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v12</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v13</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -94,7 +94,7 @@ const RWX=0, RWZ=0, RWELEV=20, RW_LEN=3000, RW_W=45;
 const SP=new V3(0, RWELEV, 1350);     // parked jet on the 36 threshold, nose -Z (down the runway)
 const TUNE={
   planeScale:1.0, hangarRotY:0, hangarScale:1.3,
-  ladderOff:new V3(4.4,0,0.6), ladderRotY:-Math.PI/2, canopyOpen:0.62,
+  ladderOff:new V3(2.7,0,-1.4), ladderRotY:-Math.PI/2, canopyOpen:0.62,
 };
 
 // ---------- renderer / scene (Viper look) ----------
@@ -328,7 +328,11 @@ addEventListener('keydown',e=>{ keys[e.code]=1;
   if(e.code==='KeyE'&&MODE==='ground'&&nearJet) board();
 });
 addEventListener('keyup',e=>{ keys[e.code]=0; });
-addEventListener('mousemove',e=>{ if(MODE==='ground'&&document.pointerLockElement){ FP.yaw-=e.movementX*0.0022; FP.pitch=clamp(FP.pitch-e.movementY*0.0022,-1.2,1.2); } });
+let dragLook=false;
+$('c').addEventListener('mousedown',()=>{ if(MODE==='ground') dragLook=true; });
+addEventListener('mouseup',()=>{ dragLook=false; });
+addEventListener('pointerlockerror',()=>{},false);
+addEventListener('mousemove',e=>{ if(MODE==='ground'&&(document.pointerLockElement||dragLook)){ FP.yaw-=e.movementX*0.0022; FP.pitch=clamp(FP.pitch-e.movementY*0.0022,-1.2,1.2); } });
 
 // ---------- state machine ----------
 let MODE='menu', nearJet=false;
