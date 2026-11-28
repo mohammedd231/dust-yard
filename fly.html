@@ -51,7 +51,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v16</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v17</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -231,15 +231,18 @@ function placePlane(gltf){
 let SURF=null;
 function buildSurfaces(m){
   const mat=new THREE.MeshStandardMaterial({ color:0x8b939b, roughness:0.55, metalness:0.12, side:THREE.DoubleSide });
-  const panel=(sx,sy,sz)=>new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz), mat);
-  function canard(side){                                   // foreplane just behind the cockpit (model nose = +X)
-    const piv=new THREE.Group(); piv.position.set(1.9,0.5,side*1.05); m.add(piv);
-    const s=panel(1.25,0.07,1.5); s.position.set(-0.5,0,side*0.75); piv.add(s);
-    return piv;
+  function canardGeo(side){                                 // swept delta foreplane (flat), root at the hinge, span outward in Z
+    const v=new Float32Array([0.15,0,0, -1.25,0,0, -1.0,0,1.5*side, -0.2,0,1.5*side]);
+    const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(v,3));
+    g.setIndex(side>0?[0,1,2,0,2,3]:[0,2,1,0,3,2]); g.computeVertexNormals(); return g;
+  }
+  function canard(side){                                    // foreplane just behind the cockpit (model nose = +X)
+    const piv=new THREE.Group(); piv.position.set(1.7,0.35,side*1.0); m.add(piv);
+    piv.add(new THREE.Mesh(canardGeo(side), mat)); return piv;
   }
   const cL=canard(1), cR=canard(-1);
-  const rPiv=new THREE.Group(); rPiv.position.set(-10.5,2.45,0); m.add(rPiv);   // rudder at the fin trailing edge
-  const rud=panel(1.0,1.7,0.08); rud.position.set(-0.6,0,0); rPiv.add(rud);
+  const rPiv=new THREE.Group(); rPiv.position.set(-10.4,2.45,0); m.add(rPiv);   // rudder at the fin trailing edge
+  const rud=new THREE.Mesh(new THREE.BoxGeometry(1.0,1.7,0.08), mat); rud.position.set(-0.6,0,0); rPiv.add(rud);
   SURF={ cL, cR, rud:rPiv };
 }
 function updateSurfaces(){
