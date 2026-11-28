@@ -39,6 +39,7 @@
 </head>
 <body>
 <div id="load">Building the coast…</div>
+<div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -87,7 +88,7 @@ function fbm(x,y,oct){ let f=0,amp=0.5,fr=1,tot=0; for(let o=0;o<(oct||5);o++){ 
 
 // terrain height (metres) at world x,z
 function terrainH(x,z){
-  let h = fbm(x/11000+31.2, z/11000+12.7, 6);      // 0..1 broad shapes
+  let h = fbm(x/11000+31.2, z/11000+12.7, 4);      // 0..1 broad shapes
   h = (h-0.42)*2600;                                // mountains inland
   h += (-z-3000)/48000 * 1500;                      // coast gradient: sea to the south (+z), land to the north (-z)
   h += (fbm(x/2600, z/2600, 4)-0.5)*260;            // mid detail (hills)
@@ -124,7 +125,7 @@ scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x5b6b4a, 0.85));
 // ---------- terrain mesh ----------
 let TERR;
 function buildTerrain(){
-  const SEG = 256;
+  const SEG = 200;
   const g = new THREE.PlaneGeometry(MAP, MAP, SEG, SEG); g.rotateX(-Math.PI/2);
   const pos = g.attributes.position, col = [];
   const cSand=new THREE.Color(0xcdbd8a), cGrass=new THREE.Color(0x6f8a45), cForest=new THREE.Color(0x45632f), cRock=new THREE.Color(0x7d7461), cBare=new THREE.Color(0xb9ad93);
@@ -384,14 +385,19 @@ function startReady(){
   requestAnimationFrame(frame);
 }
 const tick=()=>new Promise(r=>setTimeout(r,25));
+function showErr(msg){ try{ const d=$('dbg'); if(d){ d.hidden=false; d.textContent=String(msg).slice(0,280); } const l=$('load'); if(l && !l.hidden) l.textContent=String(msg).slice(0,160); }catch(_){ } console.error(msg); }
+addEventListener('error', ev=>showErr('ERR: '+(ev.message||(ev.error&&ev.error.message)||ev.error)+' @'+(ev.lineno||'')));
+addEventListener('unhandledrejection', ev=>showErr('REJ: '+((ev.reason&&ev.reason.message)||ev.reason)));
+const guard=(label,fn)=>{ try{ fn(); }catch(e){ showErr(label+': '+((e&&e.message)||e)); } };
 async function boot(){
   try{
     $('load').textContent='Building terrain…'; await tick(); buildTerrain();
-    $('load').textContent='Water & airbase…'; await tick(); buildSea(); buildBase();
-    startReady();                      // show the world + menu now
-    loadPlane(()=>{ if(P.obj){ P.obj.position.copy(P.pos); P.obj.quaternion.copy(P.quat); } });
-    buildHomes();                      // homes + aircraft stream in without blocking the load
-  }catch(err){ $('load').textContent='Build error: '+((err&&err.message)||err); console.error(err); }
+    startReady();                              // menu is up as soon as the terrain exists
+    await tick(); guard('sea', buildSea);
+    await tick(); guard('base', buildBase);
+    await tick(); guard('plane', ()=>loadPlane(()=>{ if(P.obj){ P.obj.position.copy(P.pos); P.obj.quaternion.copy(P.quat); } }));
+    await tick(); guard('homes', buildHomes);
+  }catch(err){ showErr('boot: '+((err&&err.message)||err)); }
 }
 $('go').addEventListener('click', ()=>{ $('menu').hidden=true; $('hud').hidden=false; running=true; P.thr=0.15; last=performance.now(); });
 // start building after first paint
