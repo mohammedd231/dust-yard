@@ -40,6 +40,7 @@
 <body>
 <div id="load">Building the coast…</div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v7</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -100,14 +101,14 @@ function terrainH(x,z){
 }
 
 // ---------- renderer / scene ----------
-const renderer = new THREE.WebGLRenderer({ canvas:$('c'), antialias:true, logarithmicDepthBuffer:true, powerPreference:'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.75)); renderer.setSize(innerWidth, innerHeight);
+const renderer = new THREE.WebGLRenderer({ canvas:$('c'), antialias:true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth, innerHeight);
 renderer.outputEncoding = THREE.sRGBEncoding; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = false;
 const scene = new THREE.Scene();
 const HAZE = new THREE.Color(0xbfe0ef);
 scene.fog = new THREE.FogExp2(HAZE.getHex(), 0.0000135);
-const camera = new THREE.PerspectiveCamera(62, innerWidth/innerHeight, 2, 260000);
+const camera = new THREE.PerspectiveCamera(62, innerWidth/innerHeight, 3, 220000);
 
 // sky dome (gradient)
 {
@@ -125,7 +126,7 @@ scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x5b6b4a, 0.85));
 // ---------- terrain mesh ----------
 let TERR;
 function buildTerrain(){
-  const SEG = 200;
+  const SEG = 160;
   const g = new THREE.PlaneGeometry(MAP, MAP, SEG, SEG); g.rotateX(-Math.PI/2);
   const pos = g.attributes.position, col = [];
   const cSand=new THREE.Color(0xcdbd8a), cGrass=new THREE.Color(0x6f8a45), cForest=new THREE.Color(0x45632f), cRock=new THREE.Color(0x7d7461), cBare=new THREE.Color(0xb9ad93);
@@ -389,15 +390,13 @@ function showErr(msg){ try{ const d=$('dbg'); if(d){ d.hidden=false; d.textConte
 addEventListener('error', ev=>showErr('ERR: '+(ev.message||(ev.error&&ev.error.message)||ev.error)+' @'+(ev.lineno||'')));
 addEventListener('unhandledrejection', ev=>showErr('REJ: '+((ev.reason&&ev.reason.message)||ev.reason)));
 const guard=(label,fn)=>{ try{ fn(); }catch(e){ showErr(label+': '+((e&&e.message)||e)); } };
-async function boot(){
-  try{
-    $('load').textContent='Building terrain…'; await tick(); buildTerrain();
-    startReady();                              // menu is up as soon as the terrain exists
-    await tick(); guard('sea', buildSea);
-    await tick(); guard('base', buildBase);
-    await tick(); guard('plane', ()=>loadPlane(()=>{ if(P.obj){ P.obj.position.copy(P.pos); P.obj.quaternion.copy(P.quat); } }));
-    await tick(); guard('homes', buildHomes);
-  }catch(err){ showErr('boot: '+((err&&err.message)||err)); }
+function boot(){
+  // render + menu come up first (the sky renders immediately); the world streams in after, so nothing can block entry
+  startReady();
+  const steps = [['terrain',buildTerrain],['sea',buildSea],['base',buildBase],
+    ['plane', ()=>loadPlane(()=>{ if(P.obj){ P.obj.position.copy(P.pos); P.obj.quaternion.copy(P.quat); } })],
+    ['homes',buildHomes]];
+  let i=0; (function next(){ if(i>=steps.length) return; const [label,fn]=steps[i++]; guard(label,fn); setTimeout(next,40); })();
 }
 $('go').addEventListener('click', ()=>{ $('menu').hidden=true; $('hud').hidden=false; running=true; P.thr=0.15; last=performance.now(); });
 // start building after first paint
