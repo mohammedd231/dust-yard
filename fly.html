@@ -7,6 +7,7 @@
 <style>
   :root{ --fg:#eaf2ff; --hud:#8ff0c0; }
   *{ box-sizing:border-box; margin:0; padding:0; }
+  [hidden]{ display:none !important; }   /* IDs below set display:flex, which otherwise beats the hidden attribute */
   html,body{ height:100%; overflow:hidden; background:#86b8e6; font-family:'Rajdhani',system-ui,-apple-system,sans-serif; color:var(--fg); }
   #c{ display:block; width:100vw; height:100vh; }
   #hud{ position:fixed; inset:0; pointer-events:none; font-weight:700; text-shadow:0 1px 4px rgba(0,0,0,.6); }
@@ -40,7 +41,7 @@
 <body>
 <div id="load">Building the coast…</div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v8</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v9</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
