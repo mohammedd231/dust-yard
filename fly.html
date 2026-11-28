@@ -48,7 +48,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v13</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v14</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -224,16 +224,20 @@ function placePlane(gltf){
   PLANE={ obj, holder, model:m }; CANOPY=m.getObjectByName('Object_12')||null;
 }
 function openCanopy(angle){
-  if(!CANOPY) return;
-  const box=new THREE.Box3().setFromObject(CANOPY), ctr=box.getCenter(new V3());
-  canopyPivot=new THREE.Group(); canopyPivot.position.set(ctr.x, box.min.y+0.15, box.max.z);
-  scene.add(canopyPivot); canopyPivot.attach(CANOPY); canopyPivot.rotation.x=angle;
+  if(!CANOPY||!PLANE) return;
+  CANOPY.updateWorldMatrix(true,true); PLANE.obj.updateWorldMatrix(true,false);
+  const box=new THREE.Box3().setFromObject(CANOPY);
+  const hingeWorld=new V3((box.min.x+box.max.x)/2, box.min.y, box.max.z);  // rear-bottom edge (nose faces -Z, rear = +Z)
+  const pivot=new THREE.Group(); PLANE.obj.add(pivot);                     // pivot rides WITH the jet — canopy never detaches
+  pivot.position.copy(PLANE.obj.worldToLocal(hingeWorld.clone()));
+  pivot.attach(CANOPY);                                                    // keep world transform, now hinged at the rear
+  canopyPivot=pivot; pivot.rotation.x=angle;                               // lift the front of the canopy up
 }
-function closeCanopyThenReparent(done){
+function closeCanopy(done){   // just lowers it shut — canopy stays part of the jet
   if(!canopyPivot){ done&&done(); return; }
   const a0=canopyPivot.rotation.x, t0=performance.now();
-  (function anim(){ const t=clamp((performance.now()-t0)/600,0,1); canopyPivot.rotation.x=a0*(1-smoothT(0,1,t));
-    if(t<1) requestAnimationFrame(anim); else{ if(PLANE&&PLANE.model&&CANOPY) PLANE.model.attach(CANOPY); done&&done(); } })();
+  (function anim(){ const t=clamp((performance.now()-t0)/650,0,1); canopyPivot.rotation.x=a0*(1-smoothT(0,1,t));
+    if(t<1) requestAnimationFrame(anim); else done&&done(); })();
 }
 function placeHangar(gltf){ const o=gltf.scene; o.scale.setScalar(TUNE.hangarScale); o.rotation.y=TUNE.hangarRotY;
   const g=new THREE.Group(); g.add(o); groundObj(o); g.position.set(SP.x,RWELEV,SP.z); scene.add(g); }
@@ -260,6 +264,14 @@ function flight(dt){
   dq.setFromAxisAngle(new V3(0,0,-1),rollRate*dt); P.quat.multiply(dq);
   dq.setFromAxisAngle(new V3(0,1,0),yawRate*dt); P.quat.multiply(dq);
   P.quat.normalize();
+  // bank-to-turn: a banked fighter carves a turn toward its low wing (coordinated turn, not flat car steering)
+  if(!P.onGround){
+    const rightV=new V3(1,0,0).applyQuaternion(P.quat);
+    const bank=clamp(-rightV.y,-1,1);                 // >0 banked right (right wing low)
+    const turn=-bank*1.1*clamp(P.spd/70,0,1);         // yaw the nose into the turn
+    P.quat.premultiply(new Q().setFromAxisAngle(new V3(0,1,0), turn*dt));
+    P.quat.normalize();
+  }
   const f=fwd(), u=up();
   const thrust=f.clone().multiplyScalar(P.thr*26);
   const grav=new V3(0,-9.8,0);
@@ -340,7 +352,7 @@ function enterGround(){ MODE='ground'; footInit(); $('menu').hidden=true; $('foo
 function board(){
   MODE='boarding'; $('prompt').hidden=true; $('footkeys').hidden=true; if(document.exitPointerLock) document.exitPointerLock();
   resetToRunway();
-  closeCanopyThenReparent(()=>{ MODE='flight'; $('hud').hidden=false; CAM.mode=0;
+  closeCanopy(()=>{ MODE='flight'; $('hud').hidden=false; CAM.mode=0;
     $('msg').textContent='Throttle up (W) and take off down Runway 36'; setTimeout(()=>{ if(MODE==='flight')$('msg').textContent=''; },3500); });
 }
 $('c').addEventListener('click',()=>{ if(MODE==='ground'&&!document.pointerLockElement&&$('c').requestPointerLock) $('c').requestPointerLock(); });
