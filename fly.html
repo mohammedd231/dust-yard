@@ -124,7 +124,7 @@ scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x5b6b4a, 0.85));
 // ---------- terrain mesh ----------
 let TERR;
 function buildTerrain(){
-  const SEG = 320;
+  const SEG = 256;
   const g = new THREE.PlaneGeometry(MAP, MAP, SEG, SEG); g.rotateX(-Math.PI/2);
   const pos = g.attributes.position, col = [];
   const cSand=new THREE.Color(0xcdbd8a), cGrass=new THREE.Color(0x6f8a45), cForest=new THREE.Color(0x45632f), cRock=new THREE.Color(0x7d7461), cBare=new THREE.Color(0xb9ad93);
@@ -208,34 +208,35 @@ function buildBase(){
   window.__basePos = new V3(RWX, RWELEV, RWZ);
 }
 
-// ---------- coastal homes ----------
+// ---------- coastal homes (built in non-blocking background chunks) ----------
 function buildHomes(){
   const bodyMats = [0xe9e3d6,0xe7d9c2,0xdcdcd4,0xcbb79a,0xe3cdae].map(c=>new THREE.MeshStandardMaterial({ color:c, roughness:0.85 }));
   const roofMats = [0xb24a33,0x9c3f2c,0x8a5a3b,0x6d4a39].map(c=>new THREE.MeshStandardMaterial({ color:c, roughness:0.7 }));
-  const bodyGeo = new THREE.BoxGeometry(1,1,1);
-  const roofGeo = new THREE.ConeGeometry(0.8,0.6,4);
-  const COUNT = 900;
+  const bodyGeo = new THREE.BoxGeometry(1,1,1), roofGeo = new THREE.ConeGeometry(0.8,0.6,4);
   const bodies = bodyMats.map(()=>[]), roofs = roofMats.map(()=>[]);
   const m4=new THREE.Matrix4(), q=new THREE.Quaternion(), s=new V3(), p=new V3();
-  let placed=0, tries=0;
-  while(placed<COUNT && tries<COUNT*8){
-    tries++;
-    // cluster homes along the coast, spread over a town region south-west of the base
-    const cx = RWX - 3500 + (Math.random()-0.5)*12000;
-    const cz = RWZ + 4500 + (Math.random()-0.5)*9000;
-    const h = terrainH(cx,cz);
-    if(h<3 || h>170) continue;                  // coastal plain only, not up the mountains
-    const near = Math.hypot(cx-RWX,(cz-RWZ)); if(near<1600) continue;  // keep off the airfield
-    const w = 7+Math.random()*10, d=7+Math.random()*10, ht=5+Math.random()*7;
-    const bi = Math.floor(Math.random()*bodyMats.length), ri=Math.floor(Math.random()*roofMats.length);
-    q.setFromAxisAngle(new V3(0,1,0), Math.random()*Math.PI);
-    p.set(cx, h+ht/2, cz); s.set(w,ht,d); m4.compose(p,q,s); bodies[bi].push(m4.clone());
-    p.set(cx, h+ht+Math.random()*1.5, cz); s.set(Math.max(w,d)*0.95, 4+Math.random()*2, Math.max(w,d)*0.95);
-    const q2=q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0,1,0),Math.PI/4)); m4.compose(p,q2,s); roofs[ri].push(m4.clone());
-    placed++;
+  const COUNT = 550, MAXT = 4500; let placed=0, tries=0;
+  function finish(){
+    bodies.forEach((arr,i)=>{ if(!arr.length)return; const im=new THREE.InstancedMesh(bodyGeo,bodyMats[i],arr.length); arr.forEach((m,j)=>im.setMatrixAt(j,m)); im.instanceMatrix.needsUpdate=true; scene.add(im); });
+    roofs.forEach((arr,i)=>{ if(!arr.length)return; const im=new THREE.InstancedMesh(roofGeo,roofMats[i],arr.length); arr.forEach((m,j)=>im.setMatrixAt(j,m)); im.instanceMatrix.needsUpdate=true; scene.add(im); });
   }
-  bodies.forEach((arr,i)=>{ if(!arr.length)return; const im=new THREE.InstancedMesh(bodyGeo,bodyMats[i],arr.length); arr.forEach((m,j)=>im.setMatrixAt(j,m)); im.instanceMatrix.needsUpdate=true; scene.add(im); });
-  roofs.forEach((arr,i)=>{ if(!arr.length)return; const im=new THREE.InstancedMesh(roofGeo,roofMats[i],arr.length); arr.forEach((m,j)=>im.setMatrixAt(j,m)); im.instanceMatrix.needsUpdate=true; scene.add(im); });
+  function batch(){
+    let n=0;
+    while(placed<COUNT && tries<MAXT && n<300){ tries++; n++;
+      const cx = RWX - 3500 + (Math.random()-0.5)*12000, cz = RWZ + 4500 + (Math.random()-0.5)*9000, h = terrainH(cx,cz);
+      if(!(h>=3 && h<=170)) continue;                 // coastal plain only (NaN-safe)
+      if(Math.hypot(cx-RWX, cz-RWZ) < 1600) continue; // keep off the airfield
+      const w=7+Math.random()*10, d=7+Math.random()*10, ht=5+Math.random()*7;
+      const bi=Math.floor(Math.random()*bodyMats.length), ri=Math.floor(Math.random()*roofMats.length);
+      q.setFromAxisAngle(new V3(0,1,0), Math.random()*Math.PI);
+      p.set(cx, h+ht/2, cz); s.set(w,ht,d); m4.compose(p,q,s); bodies[bi].push(m4.clone());
+      const q2=q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0,1,0),Math.PI/4));
+      p.set(cx, h+ht+Math.random()*1.5, cz); s.set(Math.max(w,d)*0.95, 4+Math.random()*2, Math.max(w,d)*0.95); m4.compose(p,q2,s); roofs[ri].push(m4.clone());
+      placed++;
+    }
+    if(placed<COUNT && tries<MAXT) setTimeout(batch,0); else finish();
+  }
+  batch();
 }
 
 // ---------- plane ----------
@@ -387,9 +388,9 @@ async function boot(){
   try{
     $('load').textContent='Building terrain…'; await tick(); buildTerrain();
     $('load').textContent='Water & airbase…'; await tick(); buildSea(); buildBase();
-    $('load').textContent='Building town…'; await tick(); buildHomes();
-    startReady();                      // show the world + menu now; the plane streams in next
+    startReady();                      // show the world + menu now
     loadPlane(()=>{ if(P.obj){ P.obj.position.copy(P.pos); P.obj.quaternion.copy(P.quat); } });
+    buildHomes();                      // homes + aircraft stream in without blocking the load
   }catch(err){ $('load').textContent='Build error: '+((err&&err.message)||err); console.error(err); }
 }
 $('go').addEventListener('click', ()=>{ $('menu').hidden=true; $('hud').hidden=false; running=true; P.thr=0.15; last=performance.now(); });
