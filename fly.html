@@ -56,7 +56,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v30</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v31</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -240,7 +240,10 @@ const JETS={
             exhaust:{ x:-10.42, y:-0.51, z:[-0.50,0.50], r:0.42 } },
   rafale: { name:'Dassault Rafale M',   file:'models/fly/rafale.glb',  fit:17, canopy:{ nodes:['Rafale-canopy_1'], frameFrom:['Object_4'], side:true, closed:0, open:1.2 },                  // side-hinged, swings open to the right surfaces:[],
             exhaust:{ x:-40.4, y:3.5, z:[-4.1,4.1], r:4.4 },
-            gear:{ parts:['Rafale-landingOn_6','Rafale-landingOnLight_7'], closed:['Rafale-landingOff_5'] } },
+            gear:{ legs:[ {mesh:'Object_16', where:{xMin:40},         axis:'z', angle:-1.55},   // nose leg folds back
+                          {mesh:'Object_16', where:{xMax:40,zMax:0}, axis:'x', angle:-1.5},    // left main folds inward
+                          {mesh:'Object_16', where:{xMax:40,zMin:0}, axis:'x', angle: 1.5} ],  // right main folds inward
+                   hide:['Rafale-landingOnLight_7'], closed:['Rafale-landingOff_5'] } },
   jf17:   { name:'JF-17 Thunder',       file:'models/fly/jf17.glb',    fit:16, canopy:{ nodes:['Object026_JF-17_0','Object033_JF-17_glass_0'], closed:-0.99, open:0 }, // frame + glass, modelled raised
             exhaust:{ x:-5.5, y:1.97, z:[0], r:0.5 },
             surfaces:[
@@ -252,7 +255,11 @@ const JETS={
               {n:'Object039_JF-17_0',use:'flap',side: 1,hinge:1},
               {n:'Object040_JF-17_0',use:'flap',side:-1,hinge:1},
             ],
-            gear:{ parts:['Object023_JF-17_0','Object024_JF-17_0'], doors:['Object029_JF-17_0','Object030_JF-17_0','Object031_JF-17_0','Object032_JF-17_0'] } },
+            gear:{ legs:[ {mesh:'Object024_JF-17_0',              axis:'z', angle: 1.55},   // nose leg folds forward
+                          {mesh:'Object023_JF-17_0', where:{zMax:0}, axis:'x', angle:-1.5},  // left main folds inward
+                          {mesh:'Object023_JF-17_0', where:{zMin:0}, axis:'x', angle: 1.5} ],
+                   doors:[ {mesh:'Object029_JF-17_0', axis:'x', angle:-1.5}, {mesh:'Object030_JF-17_0', axis:'x', angle:-1.5},   // doors swing shut
+                           {mesh:'Object031_JF-17_0', axis:'x', angle: 1.5}, {mesh:'Object032_JF-17_0', axis:'x', angle: 1.5} ] } },
 };
 // Convert a model-space direction into a node's parent frame. The FBX-based models nest every
 // part under parents rotated 90° (Z-up -> Y-up), so "spanwise" in the parent frame is NOT its Z axis.
@@ -273,36 +280,55 @@ function hingeSurface(m,s){
   const flip=parent.matrixWorld.determinant()<0?-1:1;   // mirrored parents reverse rotation sense
   return { piv, cfg:s, axis, flip };
 }
+// Landing gear: every leg swings about a hinge at the top of its strut (into the gear bay), the way
+// real gear retracts. Legs that share one mesh are split apart at load (by region, native model units).
 function setupGear(m, g){
   if(!g) return null;
   m.updateMatrixWorld(true);
-  const items=[];
-  const add=(name,kind)=>{ const n=m.getObjectByName(name); if(!n) return;
-    const bb=new THREE.Box3().setFromObject(n), h=bb.max.y-bb.min.y;
-    // retract path: straight up into the fuselage by the strut height, expressed in the part's parent frame
-    const at=bb.getCenter(new V3());
-    const a=n.parent.worldToLocal(at.clone()), b=n.parent.worldToLocal(at.clone().add(new V3(0,h*0.92,0)));
-    items.push({ n, kind, base:n.position.clone(), disp:b.sub(a) }); };
-  (g.parts||[]).forEach(nm=>add(nm,'part')); (g.doors||[]).forEach(nm=>add(nm,'door')); (g.closed||[]).forEach(nm=>add(nm,'closed'));
+  const S=m.scale.x, items=[], carvedFrom=new Set();
+  const inRegion=(w,v)=>{ const x=v.x/S, z=v.z/S;
+    return (w.xMin==null||x>=w.xMin)&&(w.xMax==null||x<w.xMax)&&(w.zMin==null||z>=w.zMin)&&(w.zMax==null||z<w.zMax); };
+  const hingeOn=(node,spec,kind)=>{
+    const bb=new THREE.Box3().setFromObject(node), parent=node.parent, piv=new THREE.Group();
+    const hw=new V3((bb.min.x+bb.max.x)/2, bb.max.y, (bb.min.z+bb.max.z)/2);       // top of the strut / door edge
+    parent.add(piv); piv.position.copy(parent.worldToLocal(hw.clone())); piv.attach(node);
+    const axis=dirInParent(parent, hw, spec.axis==='x'? new V3(1,0,0) : new V3(0,0,1));
+    items.push({ kind, node, piv, axis, angle:spec.angle*(parent.matrixWorld.determinant()<0?-1:1) });
+  };
+  for(const spec of (g.legs||[])){
+    let node=m.getObjectByName(spec.mesh); if(!node) continue;
+    if(spec.where){
+      const src=node.isMesh?node:null; if(!src) continue;
+      const c=new V3(); const part=carveTriangles(src,null,(a,b,d)=>inRegion(spec.where, c.copy(a).add(b).add(d).divideScalar(3)));
+      carvedFrom.add(src); if(!part) continue; part.updateMatrixWorld(true); node=part;
+    }
+    hingeOn(node,spec,'leg');
+  }
+  for(const spec of (g.doors||[])){ const n=m.getObjectByName(spec.mesh); if(n) hingeOn(n,spec,'door'); }
+  const hide=(g.hide||[]).map(n=>m.getObjectByName(n)).filter(Boolean);
+  const closed=(g.closed||[]).map(n=>m.getObjectByName(n)).filter(Boolean);
   if(!items.length) return null;
-  // how far the belly sits above the wheels (for gear-up belly contact)
-  const gearSet=new Set(items.filter(i=>i.kind!=='closed').map(i=>i.n));
+  // belly height above the wheels (for a gear-up touchdown)
+  const skip=new Set([...items.map(i=>i.node), ...carvedFrom, ...hide, ...closed]);
   const full=new THREE.Box3().setFromObject(m), body=new THREE.Box3();
-  m.traverse(o=>{ if(!o.isMesh) return; for(let a=o;a;a=a.parent) if(gearSet.has(a)) return; body.expandByObject(o); });
-  const G={ items, t:1, target:1, drop:Math.max(0, body.min.y-full.min.y) };
+  m.traverse(o=>{ if(!o.isMesh) return; for(let a=o;a;a=a.parent) if(skip.has(a)) return; body.expandByObject(o); });
+  const G={ items, hide, closed, t:1, target:1, drop:Math.max(0, body.min.y-full.min.y) };
   applyGear(G); return G;
 }
 function applyGear(G){
-  const t=G.t;                                               // 1 = down & locked, 0 = up & stowed
+  // t: 1 = down & locked, 0 = stowed. Retracting: legs swing up first, then the doors close behind them.
+  const u=1-G.t, legF=smoothT(0,0.75,u), doorF=smoothT(0.6,1,u);
   for(const it of G.items){
-    if(it.kind==='part'){ it.n.visible=t>0.03; it.n.position.copy(it.base).addScaledVector(it.disp,1-t); }
-    else if(it.kind==='door'){ it.n.visible=t>0.35; it.n.position.copy(it.base).addScaledVector(it.disp,(1-t)*0.35); }
-    else it.n.visible=t<0.03;                                // closed doors only when stowed
+    const f=it.kind==='leg'?legF:doorF;
+    it.piv.quaternion.setFromAxisAngle(it.axis, it.angle*f);
+    it.node.visible = it.kind==='door' ? true : G.t>0.02;            // a stowed leg sits inside the closed bay
   }
+  for(const n of G.hide) n.visible=G.t>0.6;
+  for(const n of G.closed) n.visible=G.t<0.02;                        // Rafale's closed-bay panels
 }
 function updateGear(dt){
   const G=PLANE&&PLANE.gear; if(!G) return;
-  if(G.t!==G.target){ G.t=G.target>G.t?Math.min(G.target,G.t+dt/2.6):Math.max(G.target,G.t-dt/2.6); applyGear(G); }
+  if(G.t!==G.target){ G.t=G.target>G.t?Math.min(G.target,G.t+dt/3.2):Math.max(G.target,G.t-dt/3.2); applyGear(G); }
 }
 const gearDown=()=>!PLANE||!PLANE.gear||PLANE.gear.t>0.98;
 function toggleGear(){
@@ -438,12 +464,12 @@ function updateSurfaces(){
 // about the spanwise axis at the rear-bottom edge; `side` canopies (Rafale) about the length axis at the right edge.
 // Split triangles out of a mesh into a new sibling mesh (shared material) — used where a model welds
 // a moving part (e.g. the Rafale canopy frame) into its airframe. Returns the new mesh or null.
-function carveTriangles(mesh, test){
+function carveTriangles(mesh, test, triTest){
   const g=mesh.geometry, p=g.attributes.position, idx=g.index?Array.from(g.index.array):[...Array(p.count).keys()];
   const M=mesh.matrixWorld, a=new V3(), b=new V3(), c=new V3(), keep=[], take=[];
   for(let i=0;i<idx.length;i+=3){
     a.fromBufferAttribute(p,idx[i]).applyMatrix4(M); b.fromBufferAttribute(p,idx[i+1]).applyMatrix4(M); c.fromBufferAttribute(p,idx[i+2]).applyMatrix4(M);
-    (test(a)&&test(b)&&test(c)?take:keep).push(idx[i],idx[i+1],idx[i+2]);
+    (triTest?triTest(a,b,c):(test(a)&&test(b)&&test(c))?take:keep).push(idx[i],idx[i+1],idx[i+2]);
   }
   if(!take.length) return null;
   // compact copy holding only the carved triangles' vertices (a shared buffer would keep the whole airframe's bounds)
@@ -674,9 +700,8 @@ function updateCam(dt){
   if(!PLANE) return; const f=fwd(), u=up();
   if(CAM.mode===0){
     // smooth the camera's OFFSET from the jet (not its world position) so it never falls behind at speed
-    const wantOff=f.clone().multiplyScalar(-17).addScaledVector(u,4.6);
-    if(!CAM.off) CAM.off=wantOff.clone(); CAM.off.lerp(wantOff,clamp(dt*3.5,0,1));
-    camera.position.copy(P.pos).add(CAM.off); camera.up.copy(u).lerp(new V3(0,1,0),0.4).normalize();
+    // locked to the jet's own frame: rolls and turns WITH the jet, never re-levels mid-manoeuvre
+    camera.position.copy(P.pos).addScaledVector(f,-23).addScaledVector(u,6); camera.up.copy(u);
     camera.lookAt(P.pos.clone().addScaledVector(f,22).addScaledVector(u,1.2)); }
   else { camera.position.copy(P.pos).addScaledVector(f,3).addScaledVector(u,1.4); camera.up.copy(u); camera.lookAt(P.pos.clone().addScaledVector(f,200)); }
 }
