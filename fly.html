@@ -56,7 +56,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v23</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v24</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -71,7 +71,7 @@
   <div id="msg"></div>
 </div>
 
-<div id="prompt" hidden>Walk up to the jet — press <b>E</b> to climb in</div>
+<div id="prompt" hidden>Climb the ladder to look in · press <b>E</b> to get in</div>
 <div id="footkeys" hidden><div><b>W A S D</b> walk</div><div><b>Mouse</b> look</div><div><b>Shift</b> run · <b>E</b> board</div></div>
 
 <div id="menu" hidden>
@@ -469,6 +469,7 @@ function positionLadder(){
   LADDER.o.scale.setScalar(s); LADDER.o.rotation.y=Math.PI/2;      // ladder leans toward +X world = toward the fuselage
   LADDER.g.position.set(SP.x-(c.halfW+0.12), SP.y, SP.z-c.x);
   LADDER.base=new V3(LADDER.g.position.x-2.3*s, SP.y, LADDER.g.position.z);
+  LADDER.topX=LADDER.g.position.x-0.35*s; LADDER.topY=SP.y+0.84*H; LADDER.halfW=0.45*s+0.15; LADDER.s=s;
 }
 function placeHangar(gltf){ const o=gltf.scene; o.scale.setScalar(TUNE.hangarScale); o.rotation.y=TUNE.hangarRotY;
   const g=new THREE.Group(); g.add(o); groundObj(o); g.position.set(SP.x,RWELEV,SP.z); scene.add(g); }
@@ -590,7 +591,14 @@ function footUpdate(dt){
   if(keys.KeyW){mx+=fx;mz+=fz;} if(keys.KeyS){mx-=fx;mz-=fz;}
   if(keys.KeyD){mx+=rx;mz+=rz;} if(keys.KeyA){mx-=rx;mz-=rz;}
   if(mx||mz){ const l=Math.hypot(mx,mz); FP.pos.x+=(mx/l)*sp*dt; FP.pos.z+=(mz/l)*sp*dt; }
-  FP.pos.y=groundAt(FP.pos.x,FP.pos.z);
+  // ladder = a climbable incline: walking from its foot toward the jet raises you rung by rung
+  let standY=groundAt(FP.pos.x,FP.pos.z);
+  if(LADDER&&LADDER.base&&Math.abs(FP.pos.z-LADDER.base.z)<LADDER.halfW&&FP.pos.x>LADDER.base.x-0.3){
+    if(FP.pos.x>LADDER.topX) FP.pos.x=LADDER.topX;                       // top step: the cockpit rail is right in front
+    const t=clamp((FP.pos.x-LADDER.base.x)/(LADDER.topX-LADDER.base.x),0,1);
+    standY=Math.max(standY, LADDER.base.y+t*(LADDER.topY-LADDER.base.y));
+  }
+  FP.pos.y+= (standY-FP.pos.y)*Math.min(1,dt*10);
   camera.position.set(FP.pos.x, FP.pos.y+FP.eye, FP.pos.z); camera.up.set(0,1,0);
   const dir=new V3(-Math.sin(FP.yaw)*Math.cos(FP.pitch), Math.sin(FP.pitch), -Math.cos(FP.yaw)*Math.cos(FP.pitch));
   camera.lookAt(camera.position.clone().add(dir));
@@ -683,6 +691,8 @@ async function boot(){
 }
 $('go').addEventListener('click', enterGround);
 document.querySelectorAll('.jetbtn').forEach(b=>b.addEventListener('click',()=>{ if(MODE==='menu'&&b.dataset.jet!==currentJet) loadJet(b.dataset.jet); }));
+if(/[?&]dbg/.test(location.search)) window.__fly={ FP, P, keys, CAM, toggleGear, board:()=>board(), enter:()=>enterGround(),
+  get PLANE(){return PLANE;}, get LADDER(){return LADDER;}, get MODE(){return MODE;}, get near(){return nearJet;}, cockpitWorld:()=>cockpitWorld(), loadJet };
 setTimeout(boot,50);
 })();
 </script>
