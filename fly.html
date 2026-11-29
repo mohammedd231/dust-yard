@@ -56,7 +56,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v26</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v27</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -342,8 +342,8 @@ function flameCone(r,len,color){
   const m=new THREE.Mesh(new THREE.ConeGeometry(r,len,20,1,true), new THREE.ShaderMaterial({
     uniforms:{ col:{value:new THREE.Color(color)}, op:{value:0}, dia:{value:0} }, vertexShader:FLAME_VS, fragmentShader:FLAME_FS,
     transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide }));
-  m.geometry.translate(0,-len/2,0);   // base at the origin (nozzle), apex down local -Y...
-  m.rotation.z=-Math.PI/2;            // ...which now points aft (model -X)
+  m.geometry.translate(0,len/2,0);    // wide base at the origin (the nozzle), apex up local +Y...
+  m.rotation.z=Math.PI/2;             // ...rotated so the apex points aft (model -X)
   return m;
 }
 function addAfterburner(m, ex){
@@ -363,8 +363,8 @@ function updateAfterburner(){
   const core=SURFTEST?1:clamp((P.rpm-0.3)/0.7,0,1);
   const ab=SURFTEST?1:(P.rpm>0.85?clamp((P.thr-1)/0.2,0,1):0), flick=0.9+Math.random()*0.2;
   for(const f of PLANE.ab.list){
-    f.outer.scale.set(1, (0.15+core*0.35+ab*1.0)*flick, 1); f.outer.material.uniforms.op.value=live?(core*0.18+ab*0.85)*flick:0;
-    f.core.scale.set(1,  (0.2+core*0.4+ab*0.9)*flick, 1);   f.core.material.uniforms.op.value=live?(core*0.25+ab*0.9)*flick:0;
+    f.outer.scale.set(1, (0.25+core*0.45+ab*1.0)*flick, 1); f.outer.material.uniforms.op.value=live?(0.15+core*0.45+ab*0.6)*flick:0;
+    f.core.scale.set(1,  (0.3+core*0.5+ab*0.9)*flick, 1);   f.core.material.uniforms.op.value=live?(0.1+core*0.4+ab*0.6)*flick:0;
     f.core.material.uniforms.dia.value=ab;                  // shock diamonds in full afterburner
   }
   PLANE.ab.light.intensity=live?(core*0.6+ab*4)*flick:0; PLANE.ab.light.color.setHex(ab>0.3?0x9fc8ff:0xff7a2a);
@@ -671,9 +671,9 @@ function footUpdate(dt){
 const CAM={ mode:0 };
 function updateCam(dt){
   if(!PLANE) return; const f=fwd(), u=up();
-  if(CAM.mode===0){ const want=P.pos.clone().addScaledVector(f,-30).addScaledVector(u,8);
+  if(CAM.mode===0){ const want=P.pos.clone().addScaledVector(f,-17).addScaledVector(u,4.6);   // close chase: jet fills the frame
     camera.position.lerp(want,clamp(dt*4,0,1)); camera.up.copy(u).lerp(new V3(0,1,0),0.4).normalize();
-    camera.lookAt(P.pos.clone().addScaledVector(f,30)); }
+    camera.lookAt(P.pos.clone().addScaledVector(f,22).addScaledVector(u,1.2)); }
   else { camera.position.copy(P.pos).addScaledVector(f,3).addScaledVector(u,1.4); camera.up.copy(u); camera.lookAt(P.pos.clone().addScaledVector(f,200)); }
 }
 
