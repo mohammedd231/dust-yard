@@ -42,6 +42,9 @@
     color:#06121a; background:linear-gradient(90deg,#19d3ff,#2bff9a); box-shadow:0 8px 30px rgba(25,211,255,.4); }
   .keys{ font-size:14px; opacity:.75; line-height:1.9; }
   .keys b{ display:inline-block; min-width:70px; color:var(--hud); }
+  #jetsel{ display:flex; gap:10px; flex-wrap:wrap; justify-content:center; }
+  .jetbtn{ pointer-events:auto; cursor:pointer; padding:10px 22px; border-radius:10px; font:700 16px/1 'Rajdhani',sans-serif; letter-spacing:.06em; text-transform:uppercase; color:#cfe4ff; background:rgba(8,16,24,.5); border:1px solid rgba(143,240,192,.3); }
+  .jetbtn[aria-pressed="true"]{ color:#06121a; background:#8ff0c0; border-color:#8ff0c0; }
   #load{ position:fixed; inset:0; display:flex; flex-direction:column; gap:14px; align-items:center; justify-content:center; background:#0a1420; z-index:20; font-size:20px; letter-spacing:.1em; }
   #bar{ width:240px; height:6px; background:rgba(255,255,255,.14); border-radius:4px; overflow:hidden; }
   #barf{ height:100%; width:0%; background:linear-gradient(90deg,#19d3ff,#2bff9a); transition:width .2s; }
@@ -51,7 +54,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v18</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v19</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -70,7 +73,12 @@
 
 <div id="menu" hidden>
   <h1>Aegean Coast</h1>
-  <p>You're in the hangar with your Eurofighter Typhoon. Walk up to it and press <b>E</b> to climb in, then take off from Runway 36 and fly the coast.</p>
+  <p>Pick your jet, then walk up to it and press <b>E</b> to climb in and take off from Runway 36.</p>
+  <div id="jetsel">
+    <button class="jetbtn" data-jet="typhoon" aria-pressed="true" type="button">Typhoon</button>
+    <button class="jetbtn" data-jet="rafale" aria-pressed="false" type="button">Rafale</button>
+    <button class="jetbtn" data-jet="jf17" aria-pressed="false" type="button">JF-17</button>
+  </div>
   <button id="go">Enter the hangar</button>
   <div class="keys">
     <div><b>On foot</b> WASD walk · mouse look · E to board</div>
@@ -217,39 +225,60 @@ function loadGLB(url){ return new Promise((res,rej)=>loader.load(url, g=>res(g),
 function fit(obj,target){ const bb=new THREE.Box3().setFromObject(obj), sz=bb.getSize(new V3()); obj.scale.multiplyScalar(target/Math.max(sz.x,sz.y,sz.z)); }
 function groundObj(obj){ obj.updateMatrixWorld(true); const bb=new THREE.Box3().setFromObject(obj); obj.position.y-=bb.min.y; }
 
-let PLANE=null, CANOPY=null, canopyPivot=null;
-function placePlane(gltf){
+let PLANE=null, CANOPY=null, canopyPivot=null, currentJet='typhoon';
+// jet roster — each fits to ~16-17 m, nose +X in model space. `surfaces` lists real movable
+// control-surface nodes (JF-17 has them; the Typhoon and Rafale are single welded shells).
+const JETS={
+  typhoon:{ name:'Eurofighter Typhoon', file:'models/fly/typhoon.glb', fit:17, canopy:'Object_12',        canopyOpen:0.60, surfaces:[] },
+  rafale: { name:'Dassault Rafale M',   file:'models/fly/rafale.glb',  fit:17, canopy:'Rafale-canopy_1',  canopyOpen:0.50, surfaces:[] },
+  jf17:   { name:'JF-17 Thunder',       file:'models/fly/jf17.glb',    fit:16, canopy:'Object033',        canopyOpen:0.50, surfaces:[
+      {n:'Object034_JF-17_0',use:'pitchroll',side:-1},   // all-moving tailplanes (stabilators): pitch + differential roll
+      {n:'Object035_JF-17_0',use:'pitchroll',side: 1},
+      {n:'Object036_JF-17_0',use:'yaw'},                 // rudder
+      {n:'Object037_JF-17_0',use:'roll',side:-1},        // outboard flaperons (ailerons)
+      {n:'Object038_JF-17_0',use:'roll',side: 1},
+      {n:'Object039_JF-17_0',use:'roll',side: 1},        // inboard flaperons
+      {n:'Object040_JF-17_0',use:'roll',side:-1},
+  ] },
+};
+function hingeSurface(m,s){   // reparent a real surface node onto a hinge at its leading edge (model nose = +X)
+  const node=m.getObjectByName(s.n); if(!node) return null;
+  m.updateMatrixWorld(true);
+  const box=new THREE.Box3().setFromObject(node);
+  const parent=node.parent, piv=new THREE.Group();
+  const hw=new V3(box.max.x, (box.min.y+box.max.y)/2, (box.min.z+box.max.z)/2);
+  parent.add(piv); piv.position.copy(parent.worldToLocal(hw.clone())); piv.attach(node);
+  return { piv, cfg:s };
+}
+function placeJet(gltf, cfg){
   const holder=new THREE.Group(), m=gltf.scene;
-  m.scale.setScalar(TUNE.planeScale); m.rotation.y=Math.PI/2;   // model nose +X -> world -Z
+  fit(m, cfg.fit);
+  const surf=[]; (cfg.surfaces||[]).forEach(s=>{ const h=hingeSurface(m,s); if(h) surf.push(h); });  // hinges in model space, before orienting
+  m.rotation.y=Math.PI/2;                                   // nose +X -> world -Z
   holder.add(m); holder.updateMatrixWorld(true);
-  const bb=new THREE.Box3().setFromObject(holder); holder.position.y=-bb.min.y;  // wheels at obj-origin
+  const bb=new THREE.Box3().setFromObject(holder); holder.position.y=-bb.min.y;  // wheels on the ground
   const obj=new THREE.Group(); obj.add(holder); obj.position.copy(SP); scene.add(obj);
-  PLANE={ obj, holder, model:m }; CANOPY=m.getObjectByName('Object_12')||null;
+  PLANE={ obj, holder, model:m, surf }; CANOPY=m.getObjectByName(cfg.canopy)||null;
+  if(CANOPY) openCanopy(cfg.canopyOpen);
 }
-// deflecting control surfaces (the GLB has them baked into one mesh, so we add movable ones): canards + rudder
-let SURF=null;
-function buildSurfaces(m){
-  const mat=new THREE.MeshStandardMaterial({ color:0x8b939b, roughness:0.55, metalness:0.12, side:THREE.DoubleSide });
-  function canardGeo(side){                                 // swept delta foreplane (flat), root at the hinge, span outward in Z
-    const v=new Float32Array([0.15,0,0, -1.25,0,0, -1.0,0,1.5*side, -0.2,0,1.5*side]);
-    const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(v,3));
-    g.setIndex(side>0?[0,1,2,0,2,3]:[0,2,1,0,3,2]); g.computeVertexNormals(); return g;
-  }
-  function canard(side){                                    // foreplane just behind the cockpit (model nose = +X)
-    const piv=new THREE.Group(); piv.position.set(1.7,0.35,side*1.0); m.add(piv);
-    piv.add(new THREE.Mesh(canardGeo(side), mat)); return piv;
-  }
-  const cL=canard(1), cR=canard(-1);
-  const rPiv=new THREE.Group(); rPiv.position.set(-10.4,2.45,0); m.add(rPiv);   // rudder at the fin trailing edge
-  const rud=new THREE.Mesh(new THREE.BoxGeometry(1.0,1.7,0.08), mat); rud.position.set(-0.6,0,0); rPiv.add(rud);
-  SURF={ cL, cR, rud:rPiv };
+function clearJet(){ if(PLANE&&PLANE.obj) scene.remove(PLANE.obj); PLANE=null; CANOPY=null; canopyPivot=null; }
+async function loadJet(key){
+  if(!JETS[key]) return; currentJet=key; clearJet();
+  try{ const g=await loadGLB(JETS[key].file); placeJet(g,JETS[key]); }catch(e){ showErr(e.message||String(e)); }
+  camera.position.set(SP.x+9, RWELEV+3, SP.z+9); camera.lookAt(SP.x, RWELEV+1.6, SP.z-2);
+  document.querySelectorAll('.jetbtn').forEach(b=>b.setAttribute('aria-pressed', b.dataset.jet===key?'true':'false'));
 }
+const SURFTEST=/[?&]st(=|&|$)/.test(location.search);   // ?st forces a test deflection so surfaces can be eyeballed
 function updateSurfaces(){
-  if(!SURF) return;
-  const p=ctrl.pitch, r=ctrl.roll, y=ctrl.yaw;
-  SURF.cL.rotation.z = 0.55*p + 0.3*r;    // canards: together for pitch, differential for roll
-  SURF.cR.rotation.z = 0.55*p - 0.3*r;
-  SURF.rud.rotation.y = -0.5*y;           // rudder: yaw
+  if(!PLANE||!PLANE.surf||!PLANE.surf.length) return;
+  let p=ctrl.pitch, r=ctrl.roll, y=ctrl.yaw;
+  if(SURFTEST && MODE!=='flight'){ p=0.7; r=0.5; y=0.6; }
+  for(const {piv,cfg} of PLANE.surf){
+    if(cfg.use==='yaw') piv.rotation.y = 0.5*y;
+    else if(cfg.use==='roll') piv.rotation.z = cfg.side*0.5*r;
+    else if(cfg.use==='pitchroll') piv.rotation.z = 0.5*p + cfg.side*0.35*r;
+    else if(cfg.use==='pitch') piv.rotation.z = 0.5*p;
+  }
 }
 function openCanopy(angle){
   if(!CANOPY||!PLANE) return;
@@ -441,6 +470,7 @@ function frame(t){
   const dt=Math.min((t-last)/1000,0.05); last=t;
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateCam(dt); hud(); }
+  updateSurfaces();
   renderer.render(scene,camera);
 }
 addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
@@ -450,8 +480,8 @@ function setLoad(pct,txt){ const b=$('barf'); if(b)b.style.width=pct+'%'; if(txt
 async function boot(){
   try{
     buildTerrain(); buildAirfield(); setLoad(25,'Loading the hangar…');
-    const hangar=await loadGLB('models/fly/hangar.glb'); placeHangar(hangar); setLoad(50,'Loading your Typhoon…');
-    const plane=await loadGLB('models/fly/typhoon.glb'); placePlane(plane); openCanopy(TUNE.canopyOpen); setLoad(72,'Loading the boarding ladder…');
+    const hangar=await loadGLB('models/fly/hangar.glb'); placeHangar(hangar); setLoad(50,'Loading your jet…');
+    await loadJet('typhoon'); setLoad(72,'Loading the boarding ladder…');
     const ladder=await loadGLB('models/fly/ladder.glb'); placeLadder(ladder); setLoad(86,'Dressing the scene…');
     camera.position.set(SP.x+9, RWELEV+3, SP.z+9); camera.lookAt(SP.x, RWELEV+1.6, SP.z-2);
     requestAnimationFrame(frame);
@@ -460,6 +490,7 @@ async function boot(){
   }catch(e){ showErr(e.message||String(e)); }
 }
 $('go').addEventListener('click', enterGround);
+document.querySelectorAll('.jetbtn').forEach(b=>b.addEventListener('click',()=>{ if(MODE==='menu'&&b.dataset.jet!==currentJet) loadJet(b.dataset.jet); }));
 setTimeout(boot,50);
 })();
 </script>
