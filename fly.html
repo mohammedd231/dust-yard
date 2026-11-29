@@ -56,7 +56,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v27</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v28</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -671,8 +671,11 @@ function footUpdate(dt){
 const CAM={ mode:0 };
 function updateCam(dt){
   if(!PLANE) return; const f=fwd(), u=up();
-  if(CAM.mode===0){ const want=P.pos.clone().addScaledVector(f,-17).addScaledVector(u,4.6);   // close chase: jet fills the frame
-    camera.position.lerp(want,clamp(dt*4,0,1)); camera.up.copy(u).lerp(new V3(0,1,0),0.4).normalize();
+  if(CAM.mode===0){
+    // smooth the camera's OFFSET from the jet (not its world position) so it never falls behind at speed
+    const wantOff=f.clone().multiplyScalar(-17).addScaledVector(u,4.6);
+    if(!CAM.off) CAM.off=wantOff.clone(); CAM.off.lerp(wantOff,clamp(dt*3.5,0,1));
+    camera.position.copy(P.pos).add(CAM.off); camera.up.copy(u).lerp(new V3(0,1,0),0.4).normalize();
     camera.lookAt(P.pos.clone().addScaledVector(f,22).addScaledVector(u,1.2)); }
   else { camera.position.copy(P.pos).addScaledVector(f,3).addScaledVector(u,1.4); camera.up.copy(u); camera.lookAt(P.pos.clone().addScaledVector(f,200)); }
 }
@@ -711,7 +714,7 @@ function enterGround(){ initAudio(); MODE='ground'; footInit(); $('menu').hidden
 function board(){
   MODE='boarding'; $('prompt').hidden=true; $('footkeys').hidden=true; if(document.exitPointerLock) document.exitPointerLock();
   resetToRunway(); initAudio(); P.rpm=0; engineOn=true;          // engine start: RPM winds up to idle while the canopy closes
-  closeCanopy(()=>{ MODE='flight'; $('hud').hidden=false; CAM.mode=0;
+  closeCanopy(()=>{ MODE='flight'; $('hud').hidden=false; CAM.mode=0; CAM.off=null;
     flash('Engine starting… then hold Shift (▲ thr) to power up, S to rotate, G for gear',6); });
 }
 $('c').addEventListener('click',()=>{ if(MODE==='ground'&&!document.pointerLockElement&&$('c').requestPointerLock) $('c').requestPointerLock(); });
