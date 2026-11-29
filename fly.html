@@ -54,7 +54,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v19</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v20</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -102,7 +102,8 @@ const smoothT=(a,b,x)=>{ const t=clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); };
 
 // ---------- world constants (airfield at origin, Runway 36 along -Z) ----------
 const RWX=0, RWZ=0, RWELEV=20, RW_LEN=3000, RW_W=45;
-const SP=new V3(0, RWELEV, 1350);     // parked jet on the 36 threshold, nose -Z (down the runway)
+const RWTOP=20.3;                     // runway top surface (jets sit here so gear doesn't sink in)
+const SP=new V3(0, RWTOP, 1350);      // parked jet on the 36 threshold, nose -Z (down the runway)
 const TUNE={
   planeScale:1.0, hangarRotY:0, hangarScale:1.3,
   ladderOff:new V3(2.7,0,-1.4), ladderRotY:-Math.PI/2, canopyOpen:0.62,
@@ -232,13 +233,13 @@ const JETS={
   typhoon:{ name:'Eurofighter Typhoon', file:'models/fly/typhoon.glb', fit:17, canopy:'Object_12',        canopyOpen:0.60, surfaces:[] },
   rafale: { name:'Dassault Rafale M',   file:'models/fly/rafale.glb',  fit:17, canopy:'Rafale-canopy_1',  canopyOpen:0.50, surfaces:[] },
   jf17:   { name:'JF-17 Thunder',       file:'models/fly/jf17.glb',    fit:16, canopy:'Object033',        canopyOpen:0.50, surfaces:[
-      {n:'Object034_JF-17_0',use:'pitchroll',side:-1},   // all-moving tailplanes (stabilators): pitch + differential roll
-      {n:'Object035_JF-17_0',use:'pitchroll',side: 1},
-      {n:'Object036_JF-17_0',use:'yaw'},                 // rudder
-      {n:'Object037_JF-17_0',use:'roll',side:-1},        // outboard flaperons (ailerons)
-      {n:'Object038_JF-17_0',use:'roll',side: 1},
-      {n:'Object039_JF-17_0',use:'roll',side: 1},        // inboard flaperons
-      {n:'Object040_JF-17_0',use:'roll',side:-1},
+      {n:'Object034_JF-17_0',use:'pitchroll',side:-1,hinge:0.45},   // all-moving tailplanes (stabilators): hinge near quarter-chord
+      {n:'Object035_JF-17_0',use:'pitchroll',side: 1,hinge:0.45},
+      {n:'Object036_JF-17_0',use:'yaw',hinge:1},                    // rudder (hinge at its leading edge)
+      {n:'Object037_JF-17_0',use:'roll',side:-1,hinge:1},           // outboard flaperons
+      {n:'Object038_JF-17_0',use:'roll',side: 1,hinge:1},
+      {n:'Object039_JF-17_0',use:'roll',side: 1,hinge:1},           // inboard flaperons
+      {n:'Object040_JF-17_0',use:'roll',side:-1,hinge:1},
   ] },
 };
 function hingeSurface(m,s){   // reparent a real surface node onto a hinge at its leading edge (model nose = +X)
@@ -246,7 +247,9 @@ function hingeSurface(m,s){   // reparent a real surface node onto a hinge at it
   m.updateMatrixWorld(true);
   const box=new THREE.Box3().setFromObject(node);
   const parent=node.parent, piv=new THREE.Group();
-  const hw=new V3(box.max.x, (box.min.y+box.max.y)/2, (box.min.z+box.max.z)/2);
+  const cx=(box.min.x+box.max.x)/2, f=(s.hinge==null?1:s.hinge);
+  const hx=cx+f*(box.max.x-cx);   // hinge X: 1 = leading edge (nose +X), 0.45 ≈ quarter-chord for all-moving tailplanes
+  const hw=new V3(hx, (box.min.y+box.max.y)/2, (box.min.z+box.max.z)/2);
   parent.add(piv); piv.position.copy(parent.worldToLocal(hw.clone())); piv.attach(node);
   return { piv, cfg:s };
 }
@@ -254,14 +257,62 @@ function placeJet(gltf, cfg){
   const holder=new THREE.Group(), m=gltf.scene;
   fit(m, cfg.fit);
   const surf=[]; (cfg.surfaces||[]).forEach(s=>{ const h=hingeSurface(m,s); if(h) surf.push(h); });  // hinges in model space, before orienting
+  const mb=new THREE.Box3().setFromObject(m);              // model-space bbox (tail = min x)
+  const ab=addAfterburner(m, new V3(mb.min.x+0.1, lerp(mb.min.y,mb.max.y,0.4), 0));
   m.rotation.y=Math.PI/2;                                   // nose +X -> world -Z
   holder.add(m); holder.updateMatrixWorld(true);
-  const bb=new THREE.Box3().setFromObject(holder); holder.position.y=-bb.min.y;  // wheels on the ground
+  const bb=new THREE.Box3().setFromObject(holder); holder.position.y=-bb.min.y;  // lowest point (wheels) on the ground
   const obj=new THREE.Group(); obj.add(holder); obj.position.copy(SP); scene.add(obj);
-  PLANE={ obj, holder, model:m, surf }; CANOPY=m.getObjectByName(cfg.canopy)||null;
+  PLANE={ obj, holder, model:m, surf, ab }; CANOPY=m.getObjectByName(cfg.canopy)||null;
   if(CANOPY) openCanopy(cfg.canopyOpen);
 }
 function clearJet(){ if(PLANE&&PLANE.obj) scene.remove(PLANE.obj); PLANE=null; CANOPY=null; canopyPivot=null; }
+// ---- afterburner flame (at the exhaust, model -X = aft) ----
+function flameCone(r,len,color){ const g=new THREE.ConeGeometry(r,len,16,1,true);
+  const mesh=new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide }));
+  mesh.rotation.z=Math.PI/2; mesh.position.x=-len/2; return mesh; }  // apex points aft (-X)
+function addAfterburner(m, pos){
+  const grp=new THREE.Group(); grp.position.copy(pos); m.add(grp);
+  const cone=flameCone(0.5,4.0,0xff8a2c), core=flameCone(0.22,2.6,0x9fd0ff);
+  const light=new THREE.PointLight(0xff7a2a,0,16); light.position.x=-1.6;
+  grp.add(cone); grp.add(core); grp.add(light);
+  return { grp, cone, core, light };
+}
+function updateAfterburner(){
+  if(!PLANE||!PLANE.ab) return;
+  const flying=(MODE==='flight')||SURFTEST, thr=flying?(SURFTEST?1.15:P.thr):0;
+  const base=clamp(thr,0,1), ab=clamp((thr-1)/0.2,0,1), flick=0.88+Math.random()*0.24;
+  const A=PLANE.ab;
+  A.cone.scale.set(1,(0.35+base*0.7+ab*1.3)*flick,1); A.cone.material.opacity=flying?(0.18+base*0.4+ab*0.4)*flick:0;
+  A.core.scale.set(1,(0.3+base*0.6+ab*1.1)*flick,1);  A.core.material.opacity=flying?(base*0.25+ab*0.7)*flick:0;
+  A.light.intensity=flying?(base*2+ab*5)*flick:0; A.light.color.setHex(ab>0.3?0x8fc4ff:0xff7a2a);
+}
+// ---- engine sound (WebAudio synth) ----
+let AC=null, eng=null;
+function initAudio(){
+  if(AC) return; try{ AC=new (window.AudioContext||window.webkitAudioContext)(); }catch(e){ return; }
+  const master=AC.createGain(); master.gain.value=0; master.connect(AC.destination);
+  const rum=AC.createOscillator(); rum.type='sawtooth'; rum.frequency.value=90;
+  const rg=AC.createGain(); rg.gain.value=0.22; rum.connect(rg); rg.connect(master);
+  const wh=AC.createOscillator(); wh.type='triangle'; wh.frequency.value=500;
+  const wg=AC.createGain(); wg.gain.value=0.05; wh.connect(wg); wg.connect(master);
+  const buf=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate), d=buf.getChannelData(0);
+  for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+  const noise=AC.createBufferSource(); noise.buffer=buf; noise.loop=true;
+  const bp=AC.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=700; bp.Q.value=0.7;
+  const ng=AC.createGain(); ng.gain.value=0; noise.connect(bp); bp.connect(ng); ng.connect(master);
+  rum.start(); wh.start(); noise.start();
+  eng={ master, rum, wh, ng, bp };
+}
+function updateAudio(){
+  if(!eng){ return; } if(AC.state==='suspended'){ AC.resume(); }
+  const flying=MODE==='flight', thr=P.thr, ab=Math.max(0,(thr-1)/0.2), t=AC.currentTime;
+  eng.master.gain.setTargetAtTime(flying?(0.1+thr*0.5):0, t, 0.12);
+  eng.rum.frequency.setTargetAtTime(80+thr*120+P.spd*0.08, t, 0.1);
+  eng.wh.frequency.setTargetAtTime(400+thr*900, t, 0.1);
+  eng.ng.gain.setTargetAtTime(flying?(0.04+thr*0.12+ab*0.45):0, t, 0.1);
+  eng.bp.frequency.setTargetAtTime(600+ab*1400, t, 0.1);
+}
 async function loadJet(key){
   if(!JETS[key]) return; currentJet=key; clearJet();
   try{ const g=await loadGLB(JETS[key].file); placeJet(g,JETS[key]); }catch(e){ showErr(e.message||String(e)); }
@@ -274,10 +325,10 @@ function updateSurfaces(){
   let p=ctrl.pitch, r=ctrl.roll, y=ctrl.yaw;
   if(SURFTEST && MODE!=='flight'){ p=0.7; r=0.5; y=0.6; }
   for(const {piv,cfg} of PLANE.surf){
-    if(cfg.use==='yaw') piv.rotation.y = 0.5*y;
-    else if(cfg.use==='roll') piv.rotation.z = cfg.side*0.5*r;
-    else if(cfg.use==='pitchroll') piv.rotation.z = 0.5*p + cfg.side*0.35*r;
-    else if(cfg.use==='pitch') piv.rotation.z = 0.5*p;
+    if(cfg.use==='yaw') piv.rotation.y = 0.40*y;
+    else if(cfg.use==='roll') piv.rotation.z = cfg.side*0.35*r;
+    else if(cfg.use==='pitchroll') piv.rotation.z = 0.30*p + cfg.side*0.20*r;
+    else if(cfg.use==='pitch') piv.rotation.z = 0.30*p;
   }
 }
 function openCanopy(angle){
@@ -449,7 +500,7 @@ addEventListener('mousemove',e=>{ if(MODE==='ground'&&(document.pointerLockEleme
 
 // ---------- state machine ----------
 let MODE='menu', nearJet=false;
-function enterGround(){ MODE='ground'; footInit(); $('menu').hidden=true; $('footkeys').hidden=false; const c=$('c'); if(c.requestPointerLock) c.requestPointerLock(); }
+function enterGround(){ initAudio(); MODE='ground'; footInit(); $('menu').hidden=true; $('footkeys').hidden=false; const c=$('c'); if(c.requestPointerLock) c.requestPointerLock(); }
 function board(){
   MODE='boarding'; $('prompt').hidden=true; $('footkeys').hidden=true; if(document.exitPointerLock) document.exitPointerLock();
   resetToRunway();
@@ -470,7 +521,7 @@ function frame(t){
   const dt=Math.min((t-last)/1000,0.05); last=t;
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateCam(dt); hud(); }
-  updateSurfaces();
+  updateSurfaces(); updateAfterburner(); updateAudio();
   renderer.render(scene,camera);
 }
 addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
