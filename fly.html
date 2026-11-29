@@ -56,7 +56,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v29</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v30</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -490,7 +490,7 @@ function buildCollision(){
     const g=o.geometry, p=g.attributes.position, idx=g.index?g.index.array:null, n=idx?idx.length:p.count;
     for(let t=0;t<n;t+=3){
       a.fromBufferAttribute(p,idx?idx[t]:t).applyMatrix4(o.matrixWorld); b.fromBufferAttribute(p,idx?idx[t+1]:t+1).applyMatrix4(o.matrixWorld); c.fromBufferAttribute(p,idx?idx[t+2]:t+2).applyMatrix4(o.matrixWorld);
-      const h=Math.min(a.y,b.y,c.y)-gy; if(h>1.85) continue;      // above head height: you can walk under it
+      const h=Math.min(a.y,b.y,c.y)-gy; if(h>2.4) continue;       // only geometry well overhead (tall fins, high wings) lets you pass
       const L=Math.max(a.distanceTo(b),b.distanceTo(c),c.distanceTo(a)), st=Math.max(1,Math.ceil(L/(cs*0.6)));
       for(let u=0;u<=st;u++) for(let v=0;v<=st-u;v++){ const wu=u/st, wv=v/st, ww=1-wu-wv;
         mark(a.x*wu+b.x*wv+c.x*ww, a.z*wu+b.z*wv+c.z*ww, h); }
@@ -502,7 +502,7 @@ function blockedAt(x,z){
   const C=PLANE&&PLANE.col; if(!C) return false;
   for(const [dx,dz] of [[0,0],[0.3,0],[-0.3,0],[0,0.3],[0,-0.3]]){
     const i=Math.floor((x+dx-C.x0)/C.cs), j=Math.floor((z+dz-C.z0)/C.cs);
-    if(i>=0&&j>=0&&i<C.nx&&j<C.nz&&C.grid[j*C.nx+i]<1.75) return true;
+    if(i>=0&&j>=0&&i<C.nx&&j<C.nz&&C.grid[j*C.nx+i]<2.35) return true;   // can't stand upright under a fighter's belly
   }
   return false;
 }
