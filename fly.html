@@ -56,7 +56,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v21</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v22</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -236,10 +236,13 @@ let PLANE=null, CANOPY=null, canopyPivot=null, currentJet='typhoon';
 //            doors = open gear doors (hidden once the gear is up), closed = closed-door
 //            panels shown only when the gear is up. The Typhoon model has no landing gear.
 const JETS={
-  typhoon:{ name:'Eurofighter Typhoon', file:'models/fly/typhoon.glb', fit:17, canopy:'Object_12',       canopyOpen:0.60, surfaces:[], gear:null },
+  typhoon:{ name:'Eurofighter Typhoon', file:'models/fly/typhoon.glb', fit:17, canopy:'Object_12',       canopyOpen:0.60, surfaces:[], gear:null,
+            exhaust:{ x:-10.42, y:-0.51, z:[-0.50,0.50], r:0.42 } },
   rafale: { name:'Dassault Rafale M',   file:'models/fly/rafale.glb',  fit:17, canopy:'Rafale-canopy_1', canopyOpen:0.50, surfaces:[],
+            exhaust:{ x:-40.4, y:3.5, z:[-4.1,4.1], r:4.4 },
             gear:{ parts:['Rafale-landingOn_6','Rafale-landingOnLight_7'], closed:['Rafale-landingOff_5'] } },
   jf17:   { name:'JF-17 Thunder',       file:'models/fly/jf17.glb',    fit:16, canopy:'Object033',       canopyOpen:0.50,
+            exhaust:{ x:-5.5, y:1.97, z:[0], r:0.5 },
             surfaces:[
               {n:'Object034_JF-17_0',use:'stab',side:-1,hinge:0.45},   // all-moving horizontal tail: pitch + differential roll
               {n:'Object035_JF-17_0',use:'stab',side: 1,hinge:0.45},
@@ -317,8 +320,7 @@ function placeJet(gltf, cfg){
   // everything below is set up in model space, before the jet is oriented into the world
   const surf=[]; (cfg.surfaces||[]).forEach(s=>{ const h=hingeSurface(m,s); if(h) surf.push(h); });
   const gear=setupGear(m, cfg.gear);
-  const mb=new THREE.Box3().setFromObject(m);
-  const ab=addAfterburner(m, new V3(mb.min.x+0.1, lerp(mb.min.y,mb.max.y,0.4), 0));
+  const ab=addAfterburner(m, cfg.exhaust);
   m.rotation.y=Math.PI/2;                                   // nose +X -> world -Z
   holder.add(m); holder.updateMatrixWorld(true);
   const bb=new THREE.Box3().setFromObject(holder); holder.position.y=-bb.min.y;  // wheels on the runway
@@ -327,25 +329,39 @@ function placeJet(gltf, cfg){
   if(CANOPY) openCanopy(cfg.canopyOpen);
 }
 function clearJet(){ if(PLANE&&PLANE.obj) scene.remove(PLANE.obj); PLANE=null; CANOPY=null; canopyPivot=null; engineOn=false; P.rpm=0; }
-// ---- afterburner flame (at the exhaust, model -X = aft) ----
-function flameCone(r,len,color){ const g=new THREE.ConeGeometry(r,len,16,1,true);
-  const mesh=new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide }));
-  mesh.rotation.z=Math.PI/2; mesh.position.x=-len/2; return mesh; }  // apex points aft (-X)
-function addAfterburner(m, pos){
-  const grp=new THREE.Group(); grp.position.copy(pos); m.add(grp);
-  const cone=flameCone(0.42,4.0,0xff8a2c), core=flameCone(0.2,2.6,0x9fd0ff);
-  const light=new THREE.PointLight(0xff7a2a,0,16); light.position.x=-1.6;
-  grp.add(cone); grp.add(core); grp.add(light);
-  return { grp, cone, core, light };
+// ---- afterburner flame: soft shader cones at each nozzle (native model units, so they scale with the jet) ----
+const FLAME_VS='varying vec2 vUv; varying float vF; void main(){ vUv=uv; vec3 n=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.0); vF=abs(dot(n,normalize(-mv.xyz))); gl_Position=projectionMatrix*mv; }';
+const FLAME_FS='uniform vec3 col; uniform float op; uniform float dia; varying vec2 vUv; varying float vF; void main(){ float along=1.0-vUv.y; float a=pow(along,1.3)*pow(vF,1.3); float d=1.0+dia*0.9*smoothstep(0.55,1.0,sin(vUv.y*34.0)); gl_FragColor=vec4(col*d, clamp(a*op*d,0.0,1.0)); }';
+function flameCone(r,len,color){
+  const m=new THREE.Mesh(new THREE.ConeGeometry(r,len,20,1,true), new THREE.ShaderMaterial({
+    uniforms:{ col:{value:new THREE.Color(color)}, op:{value:0}, dia:{value:0} }, vertexShader:FLAME_VS, fragmentShader:FLAME_FS,
+    transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide }));
+  m.geometry.translate(0,-len/2,0);   // base at the origin (nozzle), apex down local -Y...
+  m.rotation.z=-Math.PI/2;            // ...which now points aft (model -X)
+  return m;
+}
+function addAfterburner(m, ex){
+  if(!ex) return null;
+  const list=[];
+  for(const z of ex.z){
+    const grp=new THREE.Group(); grp.position.set(ex.x, ex.y, z); m.add(grp);
+    const outer=flameCone(ex.r*1.0, ex.r*10, 0xff7a22), core=flameCone(ex.r*0.55, ex.r*6.5, 0xaad4ff);
+    grp.add(outer); grp.add(core); list.push({ outer, core });
+  }
+  const light=new THREE.PointLight(0xff7a2a,0,ex.r*60); light.position.set(ex.x-ex.r*3, ex.y, 0); m.add(light);
+  return { list, light };
 }
 function updateAfterburner(){
   if(!PLANE||!PLANE.ab) return;
-  const live=(MODE==='flight')||SURFTEST;
+  const live=(MODE==='flight')||!!SURFTEST;
   const core=SURFTEST?1:clamp((P.rpm-0.3)/0.7,0,1);
-  const ab=SURFTEST?1:(P.rpm>0.85?clamp((P.thr-1)/0.2,0,1):0), flick=0.88+Math.random()*0.24, A=PLANE.ab;
-  A.cone.scale.set(1,(0.25+core*0.55+ab*1.5)*flick,1); A.cone.material.opacity=live?(core*0.22+ab*0.6)*flick:0;
-  A.core.scale.set(1,(0.25+core*0.45+ab*1.2)*flick,1); A.core.material.opacity=live?(core*0.12+ab*0.75)*flick:0;
-  A.light.intensity=live?(core*1.2+ab*5)*flick:0; A.light.color.setHex(ab>0.3?0x8fc4ff:0xff7a2a);
+  const ab=SURFTEST?1:(P.rpm>0.85?clamp((P.thr-1)/0.2,0,1):0), flick=0.9+Math.random()*0.2;
+  for(const f of PLANE.ab.list){
+    f.outer.scale.set(1, (0.15+core*0.35+ab*1.0)*flick, 1); f.outer.material.uniforms.op.value=live?(core*0.18+ab*0.85)*flick:0;
+    f.core.scale.set(1,  (0.2+core*0.4+ab*0.9)*flick, 1);   f.core.material.uniforms.op.value=live?(core*0.25+ab*0.9)*flick:0;
+    f.core.material.uniforms.dia.value=ab;                  // shock diamonds in full afterburner
+  }
+  PLANE.ab.light.intensity=live?(core*0.6+ab*4)*flick:0; PLANE.ab.light.color.setHex(ab>0.3?0x9fc8ff:0xff7a2a);
 }
 // ---- jet engine sound: noise-based layers driven by turbine RPM (spools up/down with lag) ----
 //  rumble (brown noise, low-pass) · blast/roar (white noise, band-pass) · exhaust hiss (high-pass)
