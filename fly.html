@@ -56,7 +56,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v31</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v32</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -469,7 +469,8 @@ function carveTriangles(mesh, test, triTest){
   const M=mesh.matrixWorld, a=new V3(), b=new V3(), c=new V3(), keep=[], take=[];
   for(let i=0;i<idx.length;i+=3){
     a.fromBufferAttribute(p,idx[i]).applyMatrix4(M); b.fromBufferAttribute(p,idx[i+1]).applyMatrix4(M); c.fromBufferAttribute(p,idx[i+2]).applyMatrix4(M);
-    (triTest?triTest(a,b,c):(test(a)&&test(b)&&test(c))?take:keep).push(idx[i],idx[i+1],idx[i+2]);
+    const hit=triTest?triTest(a,b,c):(test(a)&&test(b)&&test(c));
+    (hit?take:keep).push(idx[i],idx[i+1],idx[i+2]);
   }
   if(!take.length) return null;
   // compact copy holding only the carved triangles' vertices (a shared buffer would keep the whole airframe's bounds)
@@ -544,7 +545,7 @@ function menuCam(){ if(!PLANE) return; const ck=cockpitWorld(); camera.position.
 // Boarding ladder: top end (model origin, 4.04 m) hooks over the cockpit sill on the jet's LEFT side;
 // it is re-scaled for every jet so the top reaches that jet's sill.
 let LADDER=null;
-const cockpitWorld=()=>{ const c=PLANE.cockpit; return new V3(SP.x, SP.y+c.sill, SP.z-c.x); };   // model +X (nose) = world -Z
+const cockpitWorld=()=>{ const c=PLANE?PLANE.cockpit:{ x:2, sill:2.2 }; return new V3(SP.x, SP.y+c.sill, SP.z-c.x); };   // model +X (nose) = world -Z
 function positionLadder(){
   if(!LADDER||!PLANE) return;
   const c=PLANE.cockpit, H=c.sill+0.55, s=H/4.04;
