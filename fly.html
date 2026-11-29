@@ -56,7 +56,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v22</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v23</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -229,19 +229,19 @@ function loadGLB(url){ return new Promise((res,rej)=>loader.load(url, g=>res(g),
 function fit(obj,target){ const bb=new THREE.Box3().setFromObject(obj), sz=bb.getSize(new V3()); obj.scale.multiplyScalar(target/Math.max(sz.x,sz.y,sz.z)); }
 function groundObj(obj){ obj.updateMatrixWorld(true); const bb=new THREE.Box3().setFromObject(obj); obj.position.y-=bb.min.y; }
 
-let PLANE=null, CANOPY=null, canopyPivot=null, currentJet='typhoon';
+let PLANE=null, currentJet='typhoon';
 // Jet roster. Each model is fit to ~16-17 m with its nose on +X in model space.
 //  surfaces: real movable control-surface nodes (only the JF-17 ships them as separate parts)
 //  gear:     real landing-gear nodes. parts = struts/wheels (retract up into the jet),
 //            doors = open gear doors (hidden once the gear is up), closed = closed-door
 //            panels shown only when the gear is up. The Typhoon model has no landing gear.
 const JETS={
-  typhoon:{ name:'Eurofighter Typhoon', file:'models/fly/typhoon.glb', fit:17, canopy:'Object_12',       canopyOpen:0.60, surfaces:[], gear:null,
+  typhoon:{ name:'Eurofighter Typhoon', file:'models/fly/typhoon.glb', fit:17, canopy:{ nodes:['Object_12'], closed:0, open:0.62 },                                   // rear-hinged, lifts up surfaces:[], gear:null,
             exhaust:{ x:-10.42, y:-0.51, z:[-0.50,0.50], r:0.42 } },
-  rafale: { name:'Dassault Rafale M',   file:'models/fly/rafale.glb',  fit:17, canopy:'Rafale-canopy_1', canopyOpen:0.50, surfaces:[],
+  rafale: { name:'Dassault Rafale M',   file:'models/fly/rafale.glb',  fit:17, canopy:{ nodes:['Rafale-canopy_1'], side:true, closed:0, open:1.2 },                  // side-hinged, swings open to the right surfaces:[],
             exhaust:{ x:-40.4, y:3.5, z:[-4.1,4.1], r:4.4 },
             gear:{ parts:['Rafale-landingOn_6','Rafale-landingOnLight_7'], closed:['Rafale-landingOff_5'] } },
-  jf17:   { name:'JF-17 Thunder',       file:'models/fly/jf17.glb',    fit:16, canopy:'Object033',       canopyOpen:0.50,
+  jf17:   { name:'JF-17 Thunder',       file:'models/fly/jf17.glb',    fit:16, canopy:{ nodes:['Object026_JF-17_0','Object033_JF-17_glass_0'], closed:-0.99, open:0 }, // frame + glass, modelled raised
             exhaust:{ x:-5.5, y:1.97, z:[0], r:0.5 },
             surfaces:[
               {n:'Object034_JF-17_0',use:'stab',side:-1,hinge:0.45},   // all-moving horizontal tail: pitch + differential roll
@@ -320,15 +320,20 @@ function placeJet(gltf, cfg){
   // everything below is set up in model space, before the jet is oriented into the world
   const surf=[]; (cfg.surfaces||[]).forEach(s=>{ const h=hingeSurface(m,s); if(h) surf.push(h); });
   const gear=setupGear(m, cfg.gear);
+  const canopy=setupCanopy(m, cfg.canopy);
+  const jetBox=new THREE.Box3().setFromObject(m);          // gear down: lowest point = wheels
   const ab=addAfterburner(m, cfg.exhaust);
   m.rotation.y=Math.PI/2;                                   // nose +X -> world -Z
   holder.add(m); holder.updateMatrixWorld(true);
   const bb=new THREE.Box3().setFromObject(holder); holder.position.y=-bb.min.y;  // wheels on the runway
   const obj=new THREE.Group(); obj.add(holder); obj.position.copy(SP); scene.add(obj);
-  PLANE={ obj, holder, model:m, surf, ab, gear }; CANOPY=m.getObjectByName(cfg.canopy)||null;
-  if(CANOPY) openCanopy(cfg.canopyOpen);
+  // cockpit (from the closed canopy): sill height above the wheels, centre along the jet, half-width
+  const cockpit=canopy?{ x:canopy.cx, sill:canopy.sill-jetBox.min.y, halfW:canopy.halfW }:{ x:0, sill:2.2, halfW:0.7 };
+  PLANE={ obj, holder, model:m, surf, ab, gear, canopy, cockpit };
+  if(canopy) setCanopy(canopy, canopy.open);
+  positionLadder();
 }
-function clearJet(){ if(PLANE&&PLANE.obj) scene.remove(PLANE.obj); PLANE=null; CANOPY=null; canopyPivot=null; engineOn=false; P.rpm=0; }
+function clearJet(){ if(PLANE&&PLANE.obj) scene.remove(PLANE.obj); PLANE=null; engineOn=false; P.rpm=0; }
 // ---- afterburner flame: soft shader cones at each nozzle (native model units, so they scale with the jet) ----
 const FLAME_VS='varying vec2 vUv; varying float vF; void main(){ vUv=uv; vec3 n=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.0); vF=abs(dot(n,normalize(-mv.xyz))); gl_Position=projectionMatrix*mv; }';
 const FLAME_FS='uniform vec3 col; uniform float op; uniform float dia; varying vec2 vUv; varying float vF; void main(){ float along=1.0-vUv.y; float a=pow(along,1.3)*pow(vF,1.3); float d=1.0+dia*0.9*smoothstep(0.55,1.0,sin(vUv.y*34.0)); gl_FragColor=vec4(col*d, clamp(a*op*d,0.0,1.0)); }';
@@ -408,7 +413,7 @@ function updateAudio(){
 async function loadJet(key){
   if(!JETS[key]) return; currentJet=key; clearJet();
   try{ const g=await loadGLB(JETS[key].file); placeJet(g,JETS[key]); }catch(e){ showErr(e.message||String(e)); }
-  camera.position.set(SP.x+9, RWELEV+3, SP.z+9); camera.lookAt(SP.x, RWELEV+1.6, SP.z-2);
+  menuCam();
   document.querySelectorAll('.jetbtn').forEach(b=>b.setAttribute('aria-pressed', b.dataset.jet===key?'true':'false'));
 }
 // ?st=p / ?st=r / ?st=y freezes a pitch / roll / yaw input on the parked jet (and forces the flame) to eyeball surfaces
@@ -427,26 +432,47 @@ function updateSurfaces(){
     s.piv.quaternion.setFromAxisAngle(s.axis, a*s.flip);
   }
 }
-function openCanopy(angle){
-  if(!CANOPY||!PLANE) return;
-  CANOPY.updateWorldMatrix(true,true); PLANE.obj.updateWorldMatrix(true,false);
-  const box=new THREE.Box3().setFromObject(CANOPY);
-  const hingeWorld=new V3((box.min.x+box.max.x)/2, box.min.y, box.max.z);  // rear-bottom edge (nose faces -Z, rear = +Z)
-  const pivot=new THREE.Group(); PLANE.obj.add(pivot);                     // pivot rides WITH the jet — canopy never detaches
-  pivot.position.copy(PLANE.obj.worldToLocal(hingeWorld.clone()));
-  pivot.attach(CANOPY);                                                    // keep world transform, now hinged at the rear
-  canopyPivot=pivot; pivot.rotation.x=angle;                               // lift the front of the canopy up
+// Canopy = every listed node (frame AND glass) on ONE hinge, so they always move together.
+// Angles are relative to how the model was authored: `closed` / `open`. Rear-hinged canopies rotate
+// about the spanwise axis at the rear-bottom edge; `side` canopies (Rafale) about the length axis at the right edge.
+function setupCanopy(m, c){
+  if(!c) return null;
+  const nodes=c.nodes.map(n=>m.getObjectByName(n)).filter(Boolean); if(!nodes.length) return null;
+  m.updateMatrixWorld(true);
+  const box=new THREE.Box3(); nodes.forEach(n=>box.expandByObject(n));
+  const hinge=c.side? new V3((box.min.x+box.max.x)/2, box.min.y, box.max.z) : new V3(box.min.x, box.min.y, 0);
+  const piv=new THREE.Group(); m.add(piv); piv.position.copy(m.worldToLocal(hinge.clone()));
+  nodes.forEach(n=>piv.attach(n));
+  const C={ piv, ax:dirInParent(m, hinge, c.side? new V3(1,0,0) : new V3(0,0,1)), closed:c.closed, open:c.open, a:0 };
+  // measure the cockpit with the canopy shut
+  setCanopy(C, C.closed); m.updateMatrixWorld(true);
+  const cb=new THREE.Box3(); nodes.forEach(n=>cb.expandByObject(n));
+  C.cx=(cb.min.x+cb.max.x)/2; C.sill=cb.min.y; C.halfW=Math.max(Math.abs(cb.min.z),Math.abs(cb.max.z));
+  return C;
 }
-function closeCanopy(done){   // just lowers it shut — canopy stays part of the jet
-  if(!canopyPivot){ done&&done(); return; }
-  const a0=canopyPivot.rotation.x, t0=performance.now();
-  (function anim(){ const t=clamp((performance.now()-t0)/650,0,1); canopyPivot.rotation.x=a0*(1-smoothT(0,1,t));
-    if(t<1) requestAnimationFrame(anim); else done&&done(); })();
+function setCanopy(C,a){ C.a=a; C.piv.quaternion.setFromAxisAngle(C.ax,a); }
+function animCanopy(to, done){
+  const C=PLANE&&PLANE.canopy; if(!C){ done&&done(); return; }
+  const a0=C.a, t0=performance.now();
+  (function step(){ const t=clamp((performance.now()-t0)/1400,0,1); setCanopy(C, a0+(to-a0)*smoothT(0,1,t));
+    if(t<1) requestAnimationFrame(step); else done&&done(); })();
+}
+const closeCanopy=done=>animCanopy(PLANE&&PLANE.canopy?PLANE.canopy.closed:0, done);
+function menuCam(){ if(!PLANE) return; const ck=cockpitWorld(); camera.position.set(ck.x-10, RWELEV+3.2, ck.z+8); camera.lookAt(ck.x, ck.y-0.6, ck.z-1); }
+// Boarding ladder: top end (model origin, 4.04 m) hooks over the cockpit sill on the jet's LEFT side;
+// it is re-scaled for every jet so the top reaches that jet's sill.
+let LADDER=null;
+const cockpitWorld=()=>{ const c=PLANE.cockpit; return new V3(SP.x, SP.y+c.sill, SP.z-c.x); };   // model +X (nose) = world -Z
+function positionLadder(){
+  if(!LADDER||!PLANE) return;
+  const c=PLANE.cockpit, H=c.sill+0.55, s=H/4.04;
+  LADDER.o.scale.setScalar(s); LADDER.o.rotation.y=Math.PI/2;      // ladder leans toward +X world = toward the fuselage
+  LADDER.g.position.set(SP.x-(c.halfW+0.12), SP.y, SP.z-c.x);
+  LADDER.base=new V3(LADDER.g.position.x-2.3*s, SP.y, LADDER.g.position.z);
 }
 function placeHangar(gltf){ const o=gltf.scene; o.scale.setScalar(TUNE.hangarScale); o.rotation.y=TUNE.hangarRotY;
   const g=new THREE.Group(); g.add(o); groundObj(o); g.position.set(SP.x,RWELEV,SP.z); scene.add(g); }
-function placeLadder(gltf){ const o=gltf.scene; fit(o,4.0); o.rotation.y=TUNE.ladderRotY;
-  const g=new THREE.Group(); g.add(o); groundObj(o); g.position.set(SP.x+TUNE.ladderOff.x, RWELEV, SP.z+TUNE.ladderOff.z); scene.add(g); }
+function placeLadder(gltf){ const g=new THREE.Group(); g.add(gltf.scene); scene.add(g); LADDER={ g, o:gltf.scene }; positionLadder(); }
 
 // ---------- flight model (F-16 style aerodynamics, ported from the Viper build) ----------
 // Controls: W/↑ nose down · S/↓ nose up · A/← bank left · D/→ bank right (hold = keep rolling)
@@ -552,8 +578,9 @@ function flight(dt){
 // ---------- on-foot walkaround ----------
 const FP={ pos:new V3(), yaw:0, pitch:-0.05, eye:1.7, base:7.5, run:14 };
 function footInit(){
-  FP.pos.set(SP.x+7.5, RWELEV, SP.z+6.5);
-  const look=new V3(SP.x, RWELEV+1.6, SP.z-2).sub(new V3(FP.pos.x, RWELEV+FP.eye, FP.pos.z));
+  // start on the jet's left (boarding) side, a few steps back, looking at the cockpit + ladder
+  const ck=cockpitWorld(); FP.pos.set(ck.x-9, RWELEV, ck.z+6);
+  const look=new V3(ck.x-1, ck.y-0.4, ck.z).sub(new V3(FP.pos.x, RWELEV+FP.eye, FP.pos.z));
   FP.yaw=Math.atan2(-look.x,-look.z); FP.pitch=-0.05;
 }
 function footUpdate(dt){
@@ -567,8 +594,10 @@ function footUpdate(dt){
   camera.position.set(FP.pos.x, FP.pos.y+FP.eye, FP.pos.z); camera.up.set(0,1,0);
   const dir=new V3(-Math.sin(FP.yaw)*Math.cos(FP.pitch), Math.sin(FP.pitch), -Math.cos(FP.yaw)*Math.cos(FP.pitch));
   camera.lookAt(camera.position.clone().add(dir));
-  const cockpit=new V3(SP.x, RWELEV+1.6, SP.z-2);
-  const near=camera.position.distanceTo(cockpit)<6.5; $('prompt').hidden=!near; return near;
+  // close enough to board = at the foot of the ladder (or right under the cockpit)
+  const ck=cockpitWorld(), b=LADDER&&LADDER.base?LADDER.base:ck;
+  const near=Math.hypot(FP.pos.x-b.x,FP.pos.z-b.z)<3.2||Math.hypot(FP.pos.x-ck.x,FP.pos.z-ck.z)<4;
+  $('prompt').hidden=!near; return near;
 }
 
 // ---------- camera (flight) ----------
@@ -646,7 +675,7 @@ async function boot(){
     const hangar=await loadGLB('models/fly/hangar.glb'); placeHangar(hangar); setLoad(50,'Loading your jet…');
     await loadJet('typhoon'); setLoad(72,'Loading the boarding ladder…');
     const ladder=await loadGLB('models/fly/ladder.glb'); placeLadder(ladder); setLoad(86,'Dressing the scene…');
-    camera.position.set(SP.x+9, RWELEV+3, SP.z+9); camera.lookAt(SP.x, RWELEV+1.6, SP.z-2);
+    menuCam();
     requestAnimationFrame(frame);
     $('load').hidden=true; $('menu').hidden=false;
     setTimeout(buildTrees,30); setTimeout(buildClouds,120);
