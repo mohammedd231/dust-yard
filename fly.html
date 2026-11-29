@@ -56,7 +56,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v24</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v25</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 
@@ -238,7 +238,7 @@ let PLANE=null, currentJet='typhoon';
 const JETS={
   typhoon:{ name:'Eurofighter Typhoon', file:'models/fly/typhoon.glb', fit:17, canopy:{ nodes:['Object_12'], closed:0, open:0.62 },                                   // rear-hinged, lifts up surfaces:[], gear:null,
             exhaust:{ x:-10.42, y:-0.51, z:[-0.50,0.50], r:0.42 } },
-  rafale: { name:'Dassault Rafale M',   file:'models/fly/rafale.glb',  fit:17, canopy:{ nodes:['Rafale-canopy_1'], side:true, closed:0, open:1.2 },                  // side-hinged, swings open to the right surfaces:[],
+  rafale: { name:'Dassault Rafale M',   file:'models/fly/rafale.glb',  fit:17, canopy:{ nodes:['Rafale-canopy_1'], frameFrom:['Object_4'], side:true, closed:0, open:1.2 },                  // side-hinged, swings open to the right surfaces:[],
             exhaust:{ x:-40.4, y:3.5, z:[-4.1,4.1], r:4.4 },
             gear:{ parts:['Rafale-landingOn_6','Rafale-landingOnLight_7'], closed:['Rafale-landingOff_5'] } },
   jf17:   { name:'JF-17 Thunder',       file:'models/fly/jf17.glb',    fit:16, canopy:{ nodes:['Object026_JF-17_0','Object033_JF-17_glass_0'], closed:-0.99, open:0 }, // frame + glass, modelled raised
@@ -332,6 +332,7 @@ function placeJet(gltf, cfg){
   PLANE={ obj, holder, model:m, surf, ab, gear, canopy, cockpit };
   if(canopy) setCanopy(canopy, canopy.open);
   positionLadder();
+  buildCollision();
 }
 function clearJet(){ if(PLANE&&PLANE.obj) scene.remove(PLANE.obj); PLANE=null; engineOn=false; P.rpm=0; }
 // ---- afterburner flame: soft shader cones at each nozzle (native model units, so they scale with the jet) ----
@@ -435,10 +436,33 @@ function updateSurfaces(){
 // Canopy = every listed node (frame AND glass) on ONE hinge, so they always move together.
 // Angles are relative to how the model was authored: `closed` / `open`. Rear-hinged canopies rotate
 // about the spanwise axis at the rear-bottom edge; `side` canopies (Rafale) about the length axis at the right edge.
+// Split triangles out of a mesh into a new sibling mesh (shared material) — used where a model welds
+// a moving part (e.g. the Rafale canopy frame) into its airframe. Returns the new mesh or null.
+function carveTriangles(mesh, test){
+  const g=mesh.geometry, p=g.attributes.position, idx=g.index?Array.from(g.index.array):[...Array(p.count).keys()];
+  const M=mesh.matrixWorld, a=new V3(), b=new V3(), c=new V3(), keep=[], take=[];
+  for(let i=0;i<idx.length;i+=3){
+    a.fromBufferAttribute(p,idx[i]).applyMatrix4(M); b.fromBufferAttribute(p,idx[i+1]).applyMatrix4(M); c.fromBufferAttribute(p,idx[i+2]).applyMatrix4(M);
+    (test(a)&&test(b)&&test(c)?take:keep).push(idx[i],idx[i+1],idx[i+2]);
+  }
+  if(!take.length) return null;
+  const g2=g.clone(); g2.setIndex(take); g.setIndex(keep);
+  const part=new THREE.Mesh(g2, mesh.material); part.name=mesh.name+'_carved';
+  mesh.parent.add(part); part.position.copy(mesh.position); part.quaternion.copy(mesh.quaternion); part.scale.copy(mesh.scale);
+  return part;
+}
 function setupCanopy(m, c){
   if(!c) return null;
   const nodes=c.nodes.map(n=>m.getObjectByName(n)).filter(Boolean); if(!nodes.length) return null;
   m.updateMatrixWorld(true);
+  if(c.frameFrom){   // pull the canopy frame out of the airframe: triangles lying on the canopy surface, above the sill
+    const cb=new THREE.Box3(); nodes.forEach(n=>cb.expandByObject(n));
+    const pts=[]; nodes.forEach(n=>n.traverse(o=>{ if(!o.isMesh) return; const pa=o.geometry.attributes.position;
+      for(let i=0;i<pa.count;i++) pts.push(new V3().fromBufferAttribute(pa,i).applyMatrix4(o.matrixWorld)); }));
+    const sz=cb.getSize(new V3()), tol=Math.max(sz.x,sz.y,sz.z)*0.03, sill=cb.min.y+sz.y*0.12, ex=cb.clone().expandByScalar(tol);
+    const test=v=>{ if(!ex.containsPoint(v)||v.y<sill) return false; for(const q of pts) if(q.distanceToSquared(v)<tol*tol) return true; return false; };
+    c.frameFrom.forEach(nm=>{ const src=m.getObjectByName(nm); if(src&&src.isMesh){ const part=carveTriangles(src,test); if(part) nodes.push(part); } });
+  }
   const box=new THREE.Box3(); nodes.forEach(n=>box.expandByObject(n));
   const hinge=c.side? new V3((box.min.x+box.max.x)/2, box.min.y, box.max.z) : new V3(box.min.x, box.min.y, 0);
   const piv=new THREE.Group(); m.add(piv); piv.position.copy(m.worldToLocal(hinge.clone()));
@@ -449,6 +473,36 @@ function setupCanopy(m, c){
   const cb=new THREE.Box3(); nodes.forEach(n=>cb.expandByObject(n));
   C.cx=(cb.min.x+cb.max.x)/2; C.sill=cb.min.y; C.halfW=Math.max(Math.abs(cb.min.z),Math.abs(cb.max.z));
   return C;
+}
+// Solid jet: rasterise the parked jet's triangles into a 25 cm ground grid holding the lowest geometry
+// height per cell. Anything lower than head height blocks walking (fuselage, wheels, low wings, stores).
+const shown=o=>{ for(let a=o;a;a=a.parent) if(!a.visible) return false; return true; };
+function buildCollision(){
+  const obj=PLANE.obj; obj.updateMatrixWorld(true);
+  const box=new THREE.Box3().setFromObject(obj), cs=0.25;
+  const x0=box.min.x-1, z0=box.min.z-1, nx=Math.ceil((box.max.x-box.min.x+2)/cs), nz=Math.ceil((box.max.z-box.min.z+2)/cs);
+  const grid=new Float32Array(nx*nz).fill(1e9), gy=SP.y, a=new V3(), b=new V3(), c=new V3();
+  const mark=(x,z,h)=>{ const i=Math.floor((x-x0)/cs), j=Math.floor((z-z0)/cs); if(i>=0&&j>=0&&i<nx&&j<nz){ const k=j*nx+i; if(h<grid[k]) grid[k]=h; } };
+  obj.traverse(o=>{
+    if(!o.isMesh||o.material.isShaderMaterial||!shown(o)) return;
+    const g=o.geometry, p=g.attributes.position, idx=g.index?g.index.array:null, n=idx?idx.length:p.count;
+    for(let t=0;t<n;t+=3){
+      a.fromBufferAttribute(p,idx?idx[t]:t).applyMatrix4(o.matrixWorld); b.fromBufferAttribute(p,idx?idx[t+1]:t+1).applyMatrix4(o.matrixWorld); c.fromBufferAttribute(p,idx?idx[t+2]:t+2).applyMatrix4(o.matrixWorld);
+      const h=Math.min(a.y,b.y,c.y)-gy; if(h>1.85) continue;      // above head height: you can walk under it
+      const L=Math.max(a.distanceTo(b),b.distanceTo(c),c.distanceTo(a)), st=Math.max(1,Math.ceil(L/(cs*0.6)));
+      for(let u=0;u<=st;u++) for(let v=0;v<=st-u;v++){ const wu=u/st, wv=v/st, ww=1-wu-wv;
+        mark(a.x*wu+b.x*wv+c.x*ww, a.z*wu+b.z*wv+c.z*ww, h); }
+    }
+  });
+  PLANE.col={ grid, x0, z0, nx, nz, cs };
+}
+function blockedAt(x,z){
+  const C=PLANE&&PLANE.col; if(!C) return false;
+  for(const [dx,dz] of [[0,0],[0.3,0],[-0.3,0],[0,0.3],[0,-0.3]]){
+    const i=Math.floor((x+dx-C.x0)/C.cs), j=Math.floor((z+dz-C.z0)/C.cs);
+    if(i>=0&&j>=0&&i<C.nx&&j<C.nz&&C.grid[j*C.nx+i]<1.75) return true;
+  }
+  return false;
 }
 function setCanopy(C,a){ C.a=a; C.piv.quaternion.setFromAxisAngle(C.ax,a); }
 function animCanopy(to, done){
@@ -590,7 +644,11 @@ function footUpdate(dt){
   let mx=0,mz=0;
   if(keys.KeyW){mx+=fx;mz+=fz;} if(keys.KeyS){mx-=fx;mz-=fz;}
   if(keys.KeyD){mx+=rx;mz+=rz;} if(keys.KeyA){mx-=rx;mz-=rz;}
-  if(mx||mz){ const l=Math.hypot(mx,mz); FP.pos.x+=(mx/l)*sp*dt; FP.pos.z+=(mz/l)*sp*dt; }
+  if(mx||mz){ const l=Math.hypot(mx,mz), dx=(mx/l)*sp*dt, dz=(mz/l)*sp*dt;
+    const onLad=LADDER&&LADDER.base&&Math.abs(FP.pos.z+dz-LADDER.base.z)<LADDER.halfW&&FP.pos.x+dx>LADDER.base.x-0.3;
+    const free=(x,z)=>onLad||!blockedAt(x,z);
+    if(free(FP.pos.x+dx,FP.pos.z+dz)){ FP.pos.x+=dx; FP.pos.z+=dz; }        // slide along the jet's skin
+    else if(free(FP.pos.x+dx,FP.pos.z)) FP.pos.x+=dx; else if(free(FP.pos.x,FP.pos.z+dz)) FP.pos.z+=dz; }
   // ladder = a climbable incline: walking from its foot toward the jet raises you rung by rung
   let standY=groundAt(FP.pos.x,FP.pos.z);
   if(LADDER&&LADDER.base&&Math.abs(FP.pos.z-LADDER.base.z)<LADDER.halfW&&FP.pos.x>LADDER.base.x-0.3){
