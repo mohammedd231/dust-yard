@@ -79,7 +79,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v70</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v72</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -252,6 +252,32 @@ function buildTerrain(){
   const water=new THREE.Mesh(new THREE.PlaneGeometry(90000,90000), new THREE.MeshPhongMaterial({ color:0x3b6e8c, specular:0x40566a, shininess:50 }));
   water.rotation.x=-Math.PI/2; scene.add(water);
 }
+const overWater=(x,z)=>sampleHeight(x,z)<0.4;
+// ---------- low pass over the sea: a splitting wake line and spray thrown up, like a jet-ski cutting the water ----------
+const WAKE=[]; let wakeTex=null;
+function getWakeTex(){ if(wakeTex) return wakeTex; const c=document.createElement('canvas'); c.width=c.height=64; const g=c.getContext('2d');
+  const r=g.createRadialGradient(32,32,2,32,32,30); r.addColorStop(0,'rgba(255,255,255,0.95)'); r.addColorStop(0.5,'rgba(235,245,250,0.5)'); r.addColorStop(1,'rgba(235,245,250,0)');
+  g.fillStyle=r; g.fillRect(0,0,64,64); return wakeTex=new THREE.CanvasTexture(c); }
+function updateWake(dt){
+  if(MODE!=='flight'){ for(const w of WAKE) w.o.visible=false; return; }
+  const h=P.pos.y, speed=P.vel.length();
+  const low=h<42&&h>-2&&speed>35&&overWater(P.pos.x,P.pos.z);
+  if(low){
+    const n=Math.min(6,1+Math.floor(speed*dt*0.55));
+    for(let i=0;i<n;i++){
+      let sp=WAKE.find(w=>!w.o.visible); if(!sp){ if(WAKE.length>260) break;
+        const s=new THREE.Sprite(new THREE.SpriteMaterial({ map:getWakeTex(), transparent:true, depthWrite:false, blending:THREE.AdditiveBlending })); scene.add(s); sp={ o:s, t:0, life:1 }; WAKE.push(sp); }
+      const side=(i%2?1:-1), lat=2.2+Math.random()*2.6, back=0.6+Math.random()*1.4;   // the V-shaped wake either side of the keel line, like a hull/ski cutting water
+      const r=_cv1.set(-fwd().x,0,-fwd().z).normalize(), rgt=_cv2.set(-r.z,0,r.x);
+      sp.o.position.copy(P.pos).addScaledVector(r,back).addScaledVector(rgt,side*lat); sp.o.position.y=0.25+Math.random()*0.3;
+      sp.o.scale.setScalar(1.6+Math.random()*1.4); sp.o.material.opacity=0.85; sp.o.visible=true; sp.t=0; sp.life=1.4+Math.random()*0.8;
+    }
+  }
+  for(const w of WAKE){ if(!w.o.visible) continue; w.t+=dt; const k=w.t/w.life;
+    if(k>=1){ w.o.visible=false; continue; }
+    w.o.position.y+=dt*0.15; w.o.scale.multiplyScalar(1+dt*0.6); w.o.material.opacity=0.85*(1-k);
+  }
+}
 function sampleHeight(x,z){
   const fx=(x+T_HALF)/T_STEP, fz=(z+T_HALF)/T_STEP;
   if(fx<0||fz<0||fx>=T_SEG||fz>=T_SEG) return -50;
@@ -264,24 +290,44 @@ const terrainH=(x,z)=>groundAt(x,z);
 
 // ---------- airfield: Runway 36, apron, taxiway, tower, approach lights ----------
 function runwayTexture(){
-  const c=document.createElement('canvas'); c.width=128; c.height=4096; const g=c.getContext('2d');
-  g.fillStyle='#2c2f35'; g.fillRect(0,0,128,4096);
-  for(let i=0;i<4000;i++){ g.fillStyle='rgba(255,255,255,'+(Math.random()*0.05)+')'; g.fillRect(Math.random()*128,Math.random()*4096,2,2); }
-  g.fillStyle='#ecece6'; g.fillRect(4,0,3,4096); g.fillRect(121,0,3,4096);
-  for(let y=330;y<3766;y+=84) g.fillRect(62,y,4,44);
-  for(let k=0;k<8;k++){ const x=12+k*14+(k>3?8:0)-4; g.fillRect(x,10,8,80); g.fillRect(x,4096-90,8,80); }
-  for(const y of [560,4096-620]){ g.fillRect(28,y,14,60); g.fillRect(86,y,14,60); }
-  g.font='bold 58px Arial, sans-serif'; g.textAlign='center'; g.textBaseline='middle';
-  g.save(); g.translate(64,4096-150); g.scale(1,.5); g.fillText('36',0,0); g.restore();
-  g.save(); g.translate(64,150); g.rotate(Math.PI); g.scale(1,.5); g.fillText('18',0,0); g.restore();
+  const c=document.createElement('canvas'); c.width=256; c.height=4096; const g=c.getContext('2d');
+  // base asphalt: mottled, patched, slightly uneven panel-to-panel tone like a real weathered runway
+  g.fillStyle='#34373d'; g.fillRect(0,0,256,4096);
+  for(let py=0;py<4096;py+=180){ g.fillStyle='rgba('+(140+Math.random()*20|0)+','+(142+Math.random()*20|0)+','+(148+Math.random()*20|0)+',0.05)'; g.fillRect(0,py,256,180); }
+  for(let i=0;i<9000;i++){ const v=Math.random(); g.fillStyle=v<0.5?'rgba(255,255,255,'+(Math.random()*0.06)+')':'rgba(0,0,0,'+(Math.random()*0.08)+')'; g.fillRect(Math.random()*256,Math.random()*4096,1+Math.random()*2.5,1+Math.random()*2.5); }
+  for(let i=0;i<10;i++){ g.fillStyle='rgba(60,62,66,'+(0.15+Math.random()*0.2)+')'; const px=Math.random()*220,py=Math.random()*4096,pw=20+Math.random()*50,ph=20+Math.random()*50; g.fillRect(px,py,pw,ph); }   // tar patches
+  for(let py=0;py<4096;py+=260){ g.strokeStyle='rgba(20,20,22,0.35)'; g.lineWidth=1; g.beginPath(); g.moveTo(0,py); g.lineTo(256,py); g.stroke(); }   // panel seams
+  // rubber skid streaks from touchdown zones, both ends, fading toward the middle — the dark fan a real runway threshold gets
+  const skid=(cy,dir)=>{ for(let i=0;i<220;i++){ const t=Math.random(), spread=(1-t)*48, cx=128+(Math.random()-0.5)*2*spread, len=14+Math.random()*34;
+      g.fillStyle='rgba(10,10,10,'+(0.22*(1-t)+0.05)+')'; g.save(); g.translate(cx,cy+dir*t*420); g.rotate((Math.random()-0.5)*0.12); g.fillRect(-2.6,-len/2,5.2,len); g.restore(); } };
+  skid(3766,-1); skid(330,1);
+  g.fillStyle='#e8e8e2'; g.fillRect(8,0,5,4096); g.fillRect(243,0,5,4096);
+  for(let y=330;y<3766;y+=84) g.fillRect(124,y,8,44);
+  for(let k=0;k<8;k++){ const x=24+k*28+(k>3?16:0)-8; g.fillRect(x,10,16,80); g.fillRect(x,4096-90,16,80); }
+  for(const y of [560,4096-620]){ g.fillRect(56,y,28,60); g.fillRect(172,y,28,60); }
+  g.font='bold 116px Arial, sans-serif'; g.textAlign='center'; g.textBaseline='middle';
+  g.save(); g.translate(128,4096-150); g.scale(1,.5); g.fillStyle='#e8e8e2'; g.fillText('36',0,0); g.restore();
+  g.save(); g.translate(128,150); g.rotate(Math.PI); g.scale(1,.5); g.fillStyle='#e8e8e2'; g.fillText('18',0,0); g.restore();
   const t=new THREE.CanvasTexture(c); t.anisotropy=renderer.capabilities.getMaxAnisotropy(); return t;
+}
+function apronTexture(){     // concrete slabs with expansion joints, weathering and a few oil/exhaust stains — used for the apron and taxiway
+  const c=document.createElement('canvas'); c.width=512; c.height=512; const g=c.getContext('2d');
+  g.fillStyle='#8d9095'; g.fillRect(0,0,512,512);
+  for(let i=0;i<14000;i++){ const v=Math.random(); g.fillStyle=v<0.5?'rgba(255,255,255,'+(Math.random()*0.06)+')':'rgba(40,40,42,'+(Math.random()*0.07)+')'; g.fillRect(Math.random()*512,Math.random()*512,1.5,1.5); }
+  g.strokeStyle='rgba(60,62,66,0.5)'; g.lineWidth=2;
+  for(let x=0;x<=512;x+=64){ g.beginPath(); g.moveTo(x,0); g.lineTo(x,512); g.stroke(); }
+  for(let y=0;y<=512;y+=64){ g.beginPath(); g.moveTo(0,y); g.lineTo(512,y); g.stroke(); }
+  for(let i=0;i<10;i++){ g.fillStyle='rgba(30,30,28,'+(0.1+Math.random()*0.18)+')'; const r=14+Math.random()*26; g.beginPath(); g.ellipse(Math.random()*512,Math.random()*512,r,r*0.6,Math.random()*6,0,Math.PI*2); g.fill(); }   // oil/exhaust stains
+  const t=new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(5,20); t.anisotropy=renderer.capabilities.getMaxAnisotropy(); return t;
 }
 function buildAirfield(){
   const rw=new THREE.Mesh(new THREE.PlaneGeometry(RW_W,RW_LEN), new THREE.MeshLambertMaterial({ map:runwayTexture() }));
   rw.rotation.x=-Math.PI/2; rw.position.y=20.28; rw.receiveShadow=true; scene.add(rw);
-  const apron=new THREE.Mesh(new THREE.PlaneGeometry(150,700), new THREE.MeshLambertMaterial({ color:0x5b5f63 }));
+  const apronTex=apronTexture();
+  const apron=new THREE.Mesh(new THREE.PlaneGeometry(150,700), new THREE.MeshLambertMaterial({ map:apronTex }));
   apron.rotation.x=-Math.PI/2; apron.position.set(150,20.26,0); apron.receiveShadow=true; scene.add(apron);
-  const twy=new THREE.Mesh(new THREE.PlaneGeometry(60,18), new THREE.MeshLambertMaterial({ color:0x44484d }));
+  const twyTex=apronTex.clone(); twyTex.repeat.set(2,0.7); twyTex.needsUpdate=true;
+  const twy=new THREE.Mesh(new THREE.PlaneGeometry(60,18), new THREE.MeshLambertMaterial({ map:twyTex }));
   twy.rotation.x=-Math.PI/2; twy.position.set(50,20.27,-200); twy.scale.x=64/60; twy.receiveShadow=true; scene.add(twy);
   // yellow taxi line: hangar -> taxiway -> runway centreline
   const yl=new THREE.MeshBasicMaterial({ color:0xf2c230 });
@@ -2155,7 +2201,7 @@ function frame(t){
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateCam(dt); hud(); }
   else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
-  updateNet(dt); updateDrone(dt); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateTGP(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(); updateLights(t/1000); updateShadow(); updateAudio(); updateBoom(dt);
+  updateNet(dt); updateDrone(dt); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(); updateLights(t/1000); updateShadow(); updateAudio(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   tgpRender();
   renderer.render(scene,camera);
