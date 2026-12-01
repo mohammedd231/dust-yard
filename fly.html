@@ -71,7 +71,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v54</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v55</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -824,9 +824,9 @@ const _tw=new V3(), _tr=new V3();
 function stepTrail(T, tip, right, k){
   T.pts.unshift({ p:tip.clone(), r:right.clone(), k }); if(T.pts.length>TR_N) T.pts.length=TR_N;
   const n=T.pts.length;
-  for(let i=0;i<TR_N;i++){ const q=T.pts[Math.min(i,n-1)], w=0.09+i*0.004, f=(1-i/TR_N);
+  for(let i=0;i<TR_N;i++){ const q=T.pts[Math.min(i,n-1)], w=0.05+i*0.003, f=(1-i/TR_N);
     T.pos.set([q.p.x-q.r.x*w,q.p.y-q.r.y*w,q.p.z-q.r.z*w, q.p.x+q.r.x*w,q.p.y+q.r.y*w,q.p.z+q.r.z*w], i*6);
-    const a=i<n?q.k*f*f*0.75:0; T.al[i*2]=a; T.al[i*2+1]=a; }
+    const a=i<n?q.k*f*f*0.45:0; T.al[i*2]=a; T.al[i*2+1]=a; }
   T.me.geometry.attributes.position.needsUpdate=true; T.me.geometry.attributes.a.needsUpdate=true;
 }
 function vaporFX(J, target, dt, t){
