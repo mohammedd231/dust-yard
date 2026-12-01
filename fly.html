@@ -80,7 +80,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v87</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v88</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -1088,16 +1088,26 @@ function updateAudio(){
   eng.crG.gain.setValueAtTime(ab>0?(Math.random()<0.3?ab*(0.2+Math.random()*0.5):ab*0.03):0, t);
   S(eng.wiF.frequency, 450+spd*8);         S(eng.wiG.gain, clamp(spd/260,0,1)*(cock?0.08:0.18));
 }
-// Positional landing sound for a scripted background aircraft (the ambient Boeing/F-16 arrivals): a
-// looping engine/airframe rumble that pans and fades with real 3D distance from wherever the listener
-// (your camera) currently is — flying, walking or in the menu — so it's loud nearby and fades at distance.
+// Real recorded landing sounds (phone recordings of the actual Boeing/F-16 landing audio), decoded once
+// and reused for every ambient landing — same approach as the drift game's recorded car-engine clips.
+const LAND_BUF={ heavy:null, light:null, loading:{} };
+function loadLandingSounds(){
+  initAudio(); if(!AC) return;
+  const get=(kind,url)=>{ if(LAND_BUF[kind]||LAND_BUF.loading[kind]) return;
+    LAND_BUF.loading[kind]=fetch(url).then(r=>r.arrayBuffer()).then(b=>AC.decodeAudioData(b)).then(buf=>{ LAND_BUF[kind]=buf; }).catch(()=>{}); };
+  get('heavy','models/fly/sfx/boeing_landing.mp3'); get('light','models/fly/sfx/f16_landing.mp3');
+}
+// Positional landing sound for a scripted background aircraft (the ambient Boeing/F-16 arrivals): the
+// real recorded clip (or, until it's loaded, a synthesized placeholder rumble) that pans and fades with
+// real 3D distance from wherever the listener (your camera) currently is, so it's loud nearby and fades out.
 function makeLandingSound(kind){
   initAudio(); if(!AC) return null;
   const panner=AC.createPanner(); panner.panningModel='HRTF'; panner.distanceModel='inverse';
   panner.refDistance=kind==='heavy'?110:55; panner.maxDistance=5000; panner.rolloffFactor=1.15; panner.connect(AC.destination);
   const g=AC.createGain(); g.gain.value=0; g.connect(panner);
-  const f=AC.createBiquadFilter(); f.type='lowpass'; f.frequency.value=kind==='heavy'?240:420; f.Q.value=0.7; f.connect(g);
-  const s=AC.createBufferSource(); s.buffer=noiseBuf(kind==='heavy'); s.loop=true; s.connect(f); s.start(0,Math.random()*3);
+  const real=LAND_BUF[kind];
+  const f=AC.createBiquadFilter(); f.type='lowpass'; f.frequency.value=real?9000:(kind==='heavy'?240:420); f.Q.value=0.7; f.connect(g);
+  const s=AC.createBufferSource(); s.buffer=real||noiseBuf(kind==='heavy'); s.loop=true; s.connect(f); s.start(0,Math.random()*(real?real.duration:3));
   g.gain.setTargetAtTime(kind==='heavy'?1.1:0.8, AC.currentTime, 1.5);
   return { panner, gain:g, filter:f, src:s };
 }
@@ -1720,9 +1730,10 @@ function deployBoeingGear(J, gltf){
   J.holder.position.y=0; J.holder.updateMatrixWorld(true);
   J.holder.position.y=J.baseY=-lowestVertexY(J.holder);
 }
-// touchdown aimed at the first quarter of the runway (measured from the threshold at RW_START.z), not the
-// midpoint — the midpoint put the flare off past where a player watching from the apron could see it.
-const RW_TD_Z=RW_START.z-0.25*RW_LEN;
+// touchdown aimed at the taxiway — the connecting road between the hangars and the runway (z ≈ -200,
+// see TWY/the "runway -> taxi line" above) — because that's where a player standing on the apron watches
+// the runway from, and that's where they need to actually see the wheels touch.
+const RW_TD_Z=-200;
 const AIRLINER={ J:null, t:0, phase:'none', p0:new V3(), td:new V3(RWX,RWTOP,RW_TD_Z), apprT:50, rollT:13, snd:null, tp:0 };
 function spawnAirliner(){
   loadGLB(JETS.boeing.file).then(g=>{
@@ -2467,7 +2478,7 @@ async function boot(){
     menuCam();
     requestAnimationFrame(frame);
     $('load').hidden=true; $('menu').hidden=false;
-    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000);
+    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(loadLandingSounds,50); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000);
     netInit();
   }catch(e){ showErr(e.message||String(e)); }
 }
