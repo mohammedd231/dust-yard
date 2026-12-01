@@ -71,7 +71,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v60</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v61</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -363,7 +363,7 @@ const JETS={
                    doors:[ {mesh:'Object029_JF-17_0', axis:'x', angle:-1.5}, {mesh:'Object030_JF-17_0', axis:'x', angle:-1.5},   // doors swing shut
                            {mesh:'Object031_JF-17_0', axis:'x', angle: 1.5}, {mesh:'Object032_JF-17_0', axis:'x', angle: 1.5} ] } },
   f16:    { name:'F-16 Fighting Falcon', file:'models/fly/f16.glb',    fit:15.06,
-            canopy:{ nodes:['F-16-canopy_1'], frameFrom:['Object_4'], closed:0, open:0.7 },             // rear-hinged bubble canopy
+            canopy:{ nodes:['F-16-canopy_1'], frameFrom:['Object_4'], closed:0, open:0.7, rim:0.04 },    // rear-hinged bubble canopy, black frame round the glass
             eye:[58.6,9.1],                                                                            // just ahead of the reclined seat's headrest
             paint:{ match:/airframe/i, metal:0.2, rough:0.55, tint:[1.5,1.5,1.53] },                     // painted light gull grey, not bare metal
             seat:{ src:'Object_8', use:'seat', hinge:[56,6.0,0], axis:[1,0,0],                         // ejection seat back + headrest, shrunk in cockpit view
@@ -562,6 +562,7 @@ function buildJet(gltf, cfg){
   if(cfg.eye) eye.position.set(cfg.eye[0],cfg.eye[1],0);                          // measured on the model's own seat/panel (native units)
   else if(canopy){ const S=m.scale.x; eye.position.set((canopy.cx-0.12*canopy.len)/S, (canopy.sill+Math.min(0.78,0.62*(canopy.top-canopy.sill)))/S, 0); }
   // canopy glass: keep its tint from outside, nearly clear from inside (looking through it shouldn't darken the sky)
+  if(canopy&&cfg.canopy.rim) addCanopyRim(m, cfg.canopy);
   const glass=[]; m.traverse(o=>{ if(o.isMesh&&/glass/i.test(o.material.name)&&!glass.includes(o.material)){ glass.push(o.material); o.material.userData.op=o.material.opacity; } });
   // from inside, the skin must render both faces (else the cockpit walls and canopy rails vanish); the HUD combiner is glass
   m.traverse(o=>{ if(!o.isMesh||o.material.isShaderMaterial) return;
@@ -588,6 +589,31 @@ function flameCone(r,len,color){
   m.geometry.translate(0,len/2,0);    // wide base at the origin (the nozzle), apex up local +Y...
   m.rotation.z=Math.PI/2;             // ...rotated so the apex points aft (model -X)
   return m;
+}
+// ---- canopy frame: a dark tube following every open edge of the canopy glass (sill rails, the arch behind the
+// seat, the aft section), parented to the glass so it opens and closes with it ----
+function addCanopyRim(m, cc){
+  const mat=new THREE.MeshStandardMaterial({ color:0x1b1e22, roughness:0.55, metalness:0.35 });
+  const ws=new V3();
+  for(const nm of cc.nodes){ const node=m.getObjectByName(nm); if(!node) continue;
+    node.traverse(o=>{ if(!o.isMesh||!/glass/i.test(o.material.name||'')&&!o.material.transparent) return;
+      const g=o.geometry, P=g.attributes.position, idx=g.index?g.index.array:null, n=idx?idx.length:P.count;
+      const key=new Map(), rep=[], pts=[];
+      for(let i=0;i<P.count;i++){ const k=P.getX(i).toFixed(3)+','+P.getY(i).toFixed(3)+','+P.getZ(i).toFixed(3);
+        if(!key.has(k)){ key.set(k,pts.length); pts.push(new V3(P.getX(i),P.getY(i),P.getZ(i))); } rep.push(key.get(k)); }
+      const cnt=new Map(), ek=(a,b)=>a<b?a+'_'+b:b+'_'+a;
+      for(let t=0;t<n;t+=3){ const v=[0,1,2].map(j=>rep[idx?idx[t+j]:t+j]); for(const [a,b] of [[v[0],v[1]],[v[1],v[2]],[v[2],v[0]]]){ const e=ek(a,b); cnt.set(e,(cnt.get(e)||0)+1); } }
+      const adj=new Map(); for(const [e,c] of cnt){ if(c!==1) continue; const [a,b]=e.split('_').map(Number);
+        (adj.get(a)||adj.set(a,[]).get(a)).push(b); (adj.get(b)||adj.set(b,[]).get(b)).push(a); }
+      const seen=new Set(); o.getWorldScale(ws); const r=cc.rim/ws.x;
+      for(const s0 of adj.keys()){ if(seen.has(s0)) continue;
+        const loop=[s0]; seen.add(s0); let prev=-1, cur=s0;
+        for(;;){ const nx=(adj.get(cur)||[]).find(q=>q!==prev&&!seen.has(q)); if(nx===undefined) break; prev=cur; cur=nx; loop.push(cur); seen.add(cur); }
+        if(loop.length<6) continue;
+        const curve=new THREE.CatmullRomCurve3(loop.map(i=>pts[i]), true, 'centripetal');
+        const tube=new THREE.Mesh(new THREE.TubeGeometry(curve, loop.length*6, r, 6, true), mat);
+        tube.castShadow=true; tube.name='canopy-rim'; o.add(tube); }
+    }); }
 }
 // ---- live cockpit: HUD, two MFDs, airspeed / altimeter / attitude / heading, threat scope, DED ----
 // Each is a canvas drawn ~12x/s while you're in the cockpit, on a small self-lit plane sitting flush on the model's
