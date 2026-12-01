@@ -79,7 +79,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v73</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v74</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -299,8 +299,14 @@ function runwayTexture(){
   for(let i=0;i<10;i++){ g.fillStyle='rgba(60,62,66,'+(0.15+Math.random()*0.2)+')'; const px=Math.random()*220,py=Math.random()*4096,pw=20+Math.random()*50,ph=20+Math.random()*50; g.fillRect(px,py,pw,ph); }   // tar patches
   for(let py=0;py<4096;py+=260){ g.strokeStyle='rgba(20,20,22,0.35)'; g.lineWidth=1; g.beginPath(); g.moveTo(0,py); g.lineTo(256,py); g.stroke(); }   // panel seams
   // rubber skid streaks from touchdown zones, both ends, fading toward the middle — the dark fan a real runway threshold gets
-  const skid=(cy,dir)=>{ for(let i=0;i<220;i++){ const t=Math.random(), spread=(1-t)*48, cx=128+(Math.random()-0.5)*2*spread, len=14+Math.random()*34;
-      g.fillStyle='rgba(10,10,10,'+(0.22*(1-t)+0.05)+')'; g.save(); g.translate(cx,cy+dir*t*420); g.rotate((Math.random()-0.5)*0.12); g.fillRect(-2.6,-len/2,5.2,len); g.restore(); } };
+  // heaviest right over the touchdown zone (where most wheels actually meet the tarmac, ~250-450px in from the threshold), thinning out from there
+  const skid=(cy,dir)=>{
+    for(let i=0;i<520;i++){ const t=Math.pow(Math.random(),1.6), band=Math.abs(t-0.42), spread=14+band*170, cx=128+(Math.random()-0.5)*2*spread, len=16+Math.random()*40;
+      const dense=clamp(1-band*2.3,0,1), op=0.1+dense*0.55;
+      g.fillStyle='rgba(8,8,9,'+op+')'; g.save(); g.translate(cx,cy+dir*t*520); g.rotate((Math.random()-0.5)*0.1); g.fillRect(-2.8,-len/2,5.6,len); g.restore(); }
+    for(let i=0;i<60;i++){ const cx=128+(Math.random()-0.5)*110, cy2=cy+dir*(150+Math.random()*180);   // a few near-black overlapped streaks right at the touchdown marks themselves
+      g.fillStyle='rgba(5,5,6,'+(0.35+Math.random()*0.3)+')'; g.save(); g.translate(cx,cy2); g.rotate((Math.random()-0.5)*0.08); g.fillRect(-3.2,-20-Math.random()*20,6.4,40+Math.random()*30); g.restore(); }
+  };
   skid(3766,-1); skid(330,1);
   g.fillStyle='#e8e8e2'; g.fillRect(8,0,5,4096); g.fillRect(243,0,5,4096);
   for(let y=330;y<3766;y+=84) g.fillRect(124,y,8,44);
