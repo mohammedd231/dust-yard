@@ -71,7 +71,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v46</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v47</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -114,7 +114,8 @@
     <div><b>On foot</b> WASD walk · mouse look · E to board</div>
     <div><b>Flying</b> W nose down · S nose up · A/D bank · Shift/Z throttle</div>
     <div><b>Taxi</b> a little Shift · steer A/D · follow the yellow line to the runway</div>
-    <div><b>G</b> gear · <b>B</b> brakes / speed brake · <b>P</b> drag chute · <b>C</b> camera · <b>R</b> runway</div>
+    <div><b>G</b> gear · <b>B</b> brakes / speed brake · <b>P</b> drag chute · <b>R</b> runway</div>
+    <div><b>C</b> cockpit / chase · <b>Mouse drag</b> look around · <b>Wheel</b> zoom · <b>V</b> look forward</div>
   </div>
 </div>
 
@@ -526,9 +527,12 @@ function buildJet(gltf, cfg){
   const obj=new THREE.Group(); obj.add(holder); scene.add(obj);
   // cockpit (from the closed canopy): sill height above the wheels, centre along the jet, half-width
   const cockpit=canopy?{ x:canopy.cx, sill:canopy.sill-jetBox.min.y, halfW:canopy.halfW }:{ x:0, sill:2.2, halfW:0.7 };
+  // pilot's eye: a little aft of the canopy's middle (the seat sits under the rear half), about 0.75 m above the sill
+  const eye=new THREE.Object3D(); m.add(eye);
+  if(canopy){ const S=m.scale.x; eye.position.set((canopy.cx-0.12*canopy.len)/S, (canopy.sill+Math.min(0.78,0.62*(canopy.top-canopy.sill)))/S, 0); }
   if(canopy) setCanopy(canopy, canopy.open);
   return { obj, holder, model:m, surf, ab, gear, canopy, cockpit, lights, name:cfg.name, baseY:holder.position.y,
-           chuteAt, chuteN:cfg.chutes||1, chutes:[], velRef:null };
+           chuteAt, chuteN:cfg.chutes||1, chutes:[], velRef:null, eye };
 }
 // the three hangar jets, by key
 const HJ={};
@@ -713,6 +717,7 @@ function setupCanopy(m, c){
   setCanopy(C, C.closed); m.updateMatrixWorld(true);
   const cb=new THREE.Box3(); nodes.forEach(n=>cb.expandByObject(n));
   C.cx=(cb.min.x+cb.max.x)/2; C.sill=cb.min.y; C.halfW=Math.max(Math.abs(cb.min.z),Math.abs(cb.max.z));
+  C.top=cb.max.y; C.len=cb.max.x-cb.min.x;
   return C;
 }
 // Solid jet: rasterise the parked jet's triangles into a 25 cm ground grid holding the lowest geometry
@@ -999,10 +1004,34 @@ function footUpdate(dt){
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 // ---------- camera (flight) ----------
-const CAM={ mode:0 };
+// C toggles chase / cockpit. Drag with the mouse to look around: outside it orbits the jet (wheel = zoom),
+// in the cockpit it turns the pilot's head (check 3 and 9 o'clock, look up through the canopy). V looks forward again.
+const CAM={ mode:0, oy:0, op:0, dist:23, hy:0, hp:0, drag:false };
+const _cq1=new Q(), _cq2=new Q(), _cv=new V3(), _cw=new V3();
+function setNear(n){ if(camera.near!==n){ camera.near=n; camera.updateProjectionMatrix(); } }
 function updateCam(dt){
   if(!PLANE) return; const f=fwd(), u=up();
+  if(CAM.mode===1&&PLANE.eye){
+    // cockpit: the pilot's eye rides with the airframe (suspension included); the head turns in the jet's frame
+    setNear(0.05);
+    PLANE.eye.getWorldPosition(camera.position);
+    PLANE.holder.getWorldQuaternion(camera.quaternion);
+    _cq1.setFromAxisAngle(_Y,CAM.hy); _cq2.setFromAxisAngle(_cv.set(1,0,0),CAM.hp);
+    camera.quaternion.multiply(_cq1).multiply(_cq2);
+    return;
+  }
+  setNear(0.3);
   if(CAM.mode===0){
+    if(CAM.oy||CAM.op||CAM.dist!==23){
+      // orbiting: same jet-locked frame, offset swung around the jet by the mouse
+      const r=_cw.crossVectors(f,u).normalize();
+      _cv.copy(f).multiplyScalar(-CAM.dist).addScaledVector(u,CAM.dist*0.26);
+      _cv.applyAxisAngle(r,CAM.op).applyAxisAngle(u,CAM.oy);
+      camera.position.copy(P.pos).add(_cv); camera.up.copy(u);
+      const ahead=Math.max(0,1-(Math.abs(CAM.oy)+Math.abs(CAM.op))*2);
+      camera.lookAt(P.pos.clone().addScaledVector(f,22*ahead).addScaledVector(u,1.2));
+      return;
+    }
     // smooth the camera's OFFSET from the jet (not its world position) so it never falls behind at speed
     // locked to the jet's own frame: rolls and turns WITH the jet, never re-levels mid-manoeuvre
     // with the drag chute out the camera rises a touch and tilts down so the canopies show, jet stays the same size
@@ -1011,6 +1040,7 @@ function updateCam(dt){
     camera.lookAt(P.pos.clone().addScaledVector(f,22-9*CAM.ch).addScaledVector(u,1.2)); }
   else { camera.position.copy(P.pos).addScaledVector(f,3).addScaledVector(u,1.4); camera.up.copy(u); camera.lookAt(P.pos.clone().addScaledVector(f,200)); }
 }
+function resetLook(){ CAM.oy=CAM.op=CAM.hy=CAM.hp=0; CAM.dist=23; }
 
 // ---------- HUD ----------
 function hud(){
@@ -1032,7 +1062,8 @@ function hud(){
 const keys={};
 addEventListener('keydown',e=>{ keys[e.code]=1;
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
-  if(e.code==='KeyC'&&MODE==='flight') CAM.mode=(CAM.mode+1)%2;
+  if(e.code==='KeyC'&&MODE==='flight'){ CAM.mode=(CAM.mode+1)%2; CAM.hy=CAM.hp=0; flash(CAM.mode?'Cockpit — drag the mouse to look around · V looks forward':'Chase camera — drag to orbit, wheel to zoom · V resets',2.5); }
+  if(e.code==='KeyV'&&MODE==='flight') resetLook();
   if(e.code==='KeyR'&&MODE==='flight') resetToRunway();
   if(e.code==='KeyG'&&!e.repeat) toggleGear();
   if(e.code==='KeyP'&&!e.repeat) chuteKey();
@@ -1040,10 +1071,17 @@ addEventListener('keydown',e=>{ keys[e.code]=1;
 });
 addEventListener('keyup',e=>{ keys[e.code]=0; });
 let dragLook=false;
-$('c').addEventListener('mousedown',()=>{ if(MODE==='ground') dragLook=true; });
-addEventListener('mouseup',()=>{ dragLook=false; });
+$('c').addEventListener('mousedown',()=>{ if(MODE==='ground') dragLook=true; if(MODE==='flight') CAM.drag=true; });
+addEventListener('mouseup',()=>{ dragLook=false; CAM.drag=false; });
+$('c').addEventListener('dblclick',()=>{ if(MODE==='flight') resetLook(); });
+$('c').addEventListener('wheel',e=>{ if(MODE==='flight'&&CAM.mode===0){ e.preventDefault(); CAM.dist=clamp(CAM.dist*(e.deltaY>0?1.1:1/1.1),9,90); } },{ passive:false });
 addEventListener('pointerlockerror',()=>{},false);
-addEventListener('mousemove',e=>{ if(MODE==='ground'&&(document.pointerLockElement||dragLook)){ FP.yaw-=e.movementX*0.0022; FP.pitch=clamp(FP.pitch-e.movementY*0.0022,-1.2,1.2); } });
+addEventListener('mousemove',e=>{
+  if(MODE==='flight'&&CAM.drag){
+    if(CAM.mode===1){ CAM.hy=clamp(CAM.hy-e.movementX*0.004,-2.6,2.6); CAM.hp=clamp(CAM.hp-e.movementY*0.004,-0.9,1.3); }       // head: ~150° each way
+    else { CAM.oy-=e.movementX*0.006; CAM.op=clamp(CAM.op-e.movementY*0.005,-1.25,1.0); }
+    return; }
+  if(MODE==='ground'&&(document.pointerLockElement||dragLook)){ FP.yaw-=e.movementX*0.0022; FP.pitch=clamp(FP.pitch-e.movementY*0.0022,-1.2,1.2); } });
 
 // ---------- state machine ----------
 let MODE='menu', nearJet=null;
