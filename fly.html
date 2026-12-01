@@ -80,7 +80,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v76</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v77</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -122,7 +122,7 @@
     <button class="jetbtn" data-jet="jf17" aria-pressed="false" type="button">JF-17</button>
     <button class="jetbtn" data-jet="f16" aria-pressed="false" type="button">F-16</button>
   </div>
-  <button class="jetbtn" id="armbtn" aria-pressed="false" type="button">Armed jet · F-16: 2× AIM-9 + 2× 2,000 lb JDAM</button>
+  <button class="jetbtn" id="armbtn" aria-pressed="false" type="button">Armed jet · 2× AIM-9 + 2× 2,000 lb JDAM</button>
   <button id="go">Walk out to the hangars</button>
   <div id="netmenu"></div>
   <div class="keys">
@@ -421,6 +421,7 @@ const JETS={
                        ...hsurf('elevon',-19.5,-10.5, 12.5,31, -4.8,-1.8, -10.5,-3.2),          // inboard flaperons
                        ...hsurf('elevon',-19.5,-10.5, 31,50.5, -4.8,-1.8, -10.5,-3.2),          // outboard flaperons
                        rudder(-35.6,7.6,-44.6,30) ],
+            arm:[ { w:'aim9', p:[-9,-0.6,55] }, { w:'jdam', p:[-7,-6.2,41] } ],
             gear:gear3(27,'LandingLight_7','LandingOff_5') },
   rafale: { name:'Dassault Rafale M',   file:'models/fly/rafale.glb',  fit:15.27,
             canopy:{ nodes:['Rafale-canopy_1'], frameFrom:['Object_4'], side:true, closed:0, open:1.2 },  // side-hinged, swings open to the right
@@ -429,6 +430,7 @@ const JETS={
                        ...hsurf('elevon',-25.5,-15.3, 12.5,31, -2.4,1.6, -15.3,-0.9),
                        ...hsurf('elevon',-25.5,-15.3, 31,50, -2.4,1.6, -15.3,-0.9),
                        rudder(-34.8,9.8,-43.6,30.2) ],
+            arm:[ { w:'aim9', p:[-11,0.8,55] }, { w:'jdam', p:[-9,-5.4,41] } ],
             gear:gear3(40,'Rafale-landingOnLight_7','Rafale-landingOff_5') },
   jf17:   { name:'JF-17 Thunder',       file:'models/fly/jf17.glb',    fit:14.93, canopy:{ nodes:['Object026_JF-17_0','Object033_JF-17_glass_0'], closed:-0.99, open:0 }, // frame + glass, modelled raised
             exhaust:{ x:-5.5, y:1.97, z:[0], r:0.5 },
@@ -441,6 +443,7 @@ const JETS={
               {n:'Object039_JF-17_0',use:'flap',side: 1,hinge:1},
               {n:'Object040_JF-17_0',use:'flap',side:-1,hinge:1},
             ],
+            arm:[ { w:'aim9', p:[2,0.3,45] }, { w:'jdam', p:[8,-6,28] } ],
             gear:{ legs:[ {mesh:'Object024_JF-17_0',              axis:'z', angle: 1.55},   // nose leg folds forward
                           {mesh:'Object023_JF-17_0', where:{zMax:0}, axis:'x', angle:-1.5},  // left main folds inward
                           {mesh:'Object023_JF-17_0', where:{zMin:0}, axis:'x', angle: 1.5} ],
@@ -1084,6 +1087,7 @@ function updateAudio(){
 function pickStart(key){
   if(!JETS[key]) return; currentJet=key; menuCam(key);
   document.querySelectorAll('.jetbtn').forEach(b=>b.setAttribute('aria-pressed', b.dataset.jet===key?'true':'false'));
+  const ab=$('armbtn'); if(ab) ab.textContent='Armed jet · '+JETS[key].name+': 2× AIM-9 + 2× 2,000 lb JDAM';
 }
 // ?st=p / ?st=r / ?st=y freezes a pitch / roll / yaw input on the parked jets (and forces the flame) to eyeball surfaces
 const SURFTEST=(location.search.match(/[?&]st=([pry])/)||[])[1]||null;
@@ -1532,7 +1536,7 @@ function board(J){
   const who=NET.claims.get(J.key); if(who){ flash(who+' is already flying the '+J.name,2.5); return; }
   if(PLANE&&PLANE!==J){ resetSuspension(null); applySuspension(PLANE); }    // the jet you left settles back to neutral
   PLANE=J; currentJet=J.key; attachTaxiLight(J); J.velRef=P.vel; rearm(J); CMB.lock=null;
-  if(ARMED&&!JETS[J.key].arm) flash('Weapons are fitted to the F-16 for now',2.5);
+  if(ARMED&&!JETS[J.key].arm) flash('No weapons fitted to this jet',2.5);
   MODE='boarding'; $('prompt').hidden=true; $('footkeys').hidden=true; if(document.exitPointerLock) document.exitPointerLock();
   resetToHangar(); initAudio(); P.rpm=0; engineOn=true;          // engine start: RPM winds up to idle while the canopy closes
   // you're in the seat: cockpit view, canopy comes down over you, then the avionics boot
@@ -1752,7 +1756,7 @@ const CMB={ lock:null, missiles:[], smoke:[], mid:0, tone:null, toneG:null };
 const _cv1=new V3(), _cv2=new V3(), _cv3=new V3();
 function tryLock(){
   if(MODE!=='flight'||!PLANE) return;
-  if(!PLANE.armed||!PLANE.stores){ flash(JETS[PLANE.key].arm?'Not armed — choose "Armed jet" in the menu':'Weapons are fitted to the F-16 for now',2.2); return; }
+  if(!PLANE.armed||!PLANE.stores){ flash(JETS[PLANE.key].arm?'Not armed — choose "Armed jet" in the menu':'No weapons fitted to this jet',2.2); return; }
   const f=fwd(); let best=null, bA=1e9;
   for(const r of lockables()){ if(r.m!=='f'||!r.jet||!r.jet.obj.visible) continue;
     _cv1.copy(r.shown).sub(P.pos); const d=_cv1.length(); if(d>14000||d<120) continue;
