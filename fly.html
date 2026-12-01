@@ -35,6 +35,10 @@
   .crashbtns button+button{ background:rgba(255,255,255,.12); color:#eaf2ff; }
   #net{ position:fixed; right:16px; top:14px; z-index:11; pointer-events:none; font:700 13px/1 'Rajdhani',sans-serif; letter-spacing:.08em; padding:7px 12px; border-radius:8px; background:rgba(8,16,24,.5); color:#9aa7b4; }
   #net.on{ color:#8ff0c0; }
+  #tbox{ position:fixed; z-index:9; width:46px; height:46px; margin:-23px 0 0 -23px; border:2px solid #ff4b4b; pointer-events:none; box-shadow:0 0 8px rgba(255,75,75,.6); }
+  #tbox span{ position:absolute; top:50px; left:50%; transform:translateX(-50%); white-space:nowrap; font:700 13px/1 'Rajdhani',sans-serif; color:#ff7a7a; letter-spacing:.05em; }
+  #wpn{ position:fixed; z-index:9; left:50%; bottom:16px; transform:translateX(-50%); pointer-events:none; font:700 14px/1 'Rajdhani',sans-serif; letter-spacing:.08em; padding:8px 14px; border-radius:8px; background:rgba(8,16,24,.55); color:#cfe4ff; }
+  #wpn b{ color:#ff7a7a; }
   #radar{ position:fixed; right:12px; top:44px; z-index:11; pointer-events:none; width:190px; height:190px; }
   @media (max-width:640px){ #radar{ width:130px; height:130px; } }
   #nickrow{ display:flex; gap:8px; align-items:center; font-size:15px; }
@@ -71,10 +75,12 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v63</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v64</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
+<div id="tbox" hidden><span></span></div>
+<div id="wpn" hidden></div>
 <canvas id="radar" width="190" height="190" hidden></canvas>
 
 <div id="hud" hidden>
@@ -108,6 +114,7 @@
     <button class="jetbtn" data-jet="jf17" aria-pressed="false" type="button">JF-17</button>
     <button class="jetbtn" data-jet="f16" aria-pressed="false" type="button">F-16</button>
   </div>
+  <button class="jetbtn" id="armbtn" aria-pressed="false" type="button">Armed jet · F-16: 2× AIM-9 + 2× 2,000 lb JDAM</button>
   <button id="go">Walk out to the hangars</button>
   <div id="netmenu"></div>
   <div class="keys">
@@ -115,6 +122,7 @@
     <div><b>Flying</b> W nose down · S nose up · A/D bank · Shift/Z throttle</div>
     <div><b>Taxi</b> a little Shift · steer A/D · follow the yellow line to the runway</div>
     <div><b>G</b> gear · <b>B</b> brakes / speed brake · <b>P</b> drag chute · <b>R</b> runway</div>
+    <div><b>T</b> lock the jet ahead · <b>Space</b> fire AIM-9 (armed jet)</div>
     <div><b>C</b> cockpit / chase · <b>Mouse drag</b> look around · <b>Wheel</b> zoom · <b>V</b> look forward</div>
   </div>
 </div>
@@ -307,7 +315,7 @@ function buildClouds(){
 
 // ---------- GLB models ----------
 const loader=new THREE.GLTFLoader();
-const MODEL_V='40';   // bump when a model file changes so browsers don't keep a cached copy
+const MODEL_V='64';   // bump when a model file changes so browsers don't keep a cached copy
 function loadGLB(url){ url+=(url.includes('?')?'&':'?')+'v='+MODEL_V; return new Promise((res,rej)=>loader.load(url, g=>res(g), undefined, e=>rej(new Error('load '+url+': '+(e&&e.message||e))))); }
 function fit(obj,target){ const bb=new THREE.Box3().setFromObject(obj), sz=bb.getSize(new V3()); obj.scale.multiplyScalar(target/Math.max(sz.x,sz.y,sz.z)); }
 function groundObj(obj){ obj.updateMatrixWorld(true); const bb=new THREE.Box3().setFromObject(obj); obj.position.y-=bb.min.y; }
@@ -365,6 +373,8 @@ const JETS={
   f16:    { name:'F-16 Fighting Falcon', file:'models/fly/f16.glb',    fit:15.06,
             canopy:{ nodes:['F-16-canopy_1'], frameFrom:['Object_4'], closed:0, open:0.7, rim:0.018 },    // rear-hinged bubble canopy, black frame round the glass
             eye:[58.6,9.1],                                                                            // just ahead of the reclined seat's headrest
+            // stores: 1 = wingtip rails (AIM-9), 2 = outer launcher (left empty), 3 = mid-wing pylons (2,000 lb JDAM / GBU-31)
+            arm:[ { w:'aim9', p:[3,-1.35,45.9] }, { w:'jdam', p:[10.2,-6.8,30.6] } ],
             paint:{ match:/airframe/i, metal:0.2, rough:0.55, tint:[1.5,1.5,1.53] },                     // painted light gull grey, not bare metal
             seat:{ src:'Object_8', use:'seat', hinge:[56,6.0,0], axis:[1,0,0],                         // ejection seat back + headrest, shrunk in cockpit view
                    cut:[[52.5,0,0,1,0,0],[58.3,0,0,-1,0,0],[0,6.0,0,0,1,0],[0,0,-1.7,0,0,1],[0,0,1.7,0,0,-1]] },
@@ -1146,7 +1156,7 @@ function syncPlane(){ if(PLANE){ PLANE.obj.position.copy(P.pos); PLANE.obj.quate
 function placeOnGround(pos,yaw){
   P.pos.copy(pos); P.vel.set(0,0,0); P.thr=0; P.spd=0; P.brk=0; P.onGround=true; P.quat.setFromAxisAngle(_Y,yaw);
   ctrl.pitch=ctrl.roll=ctrl.yaw=0; ramp.p=ramp.r=0;
-  if(PLANE&&PLANE.gear){ PLANE.gear.t=PLANE.gear.target=1; applyGear(PLANE.gear); } resetSuspension(PLANE); removeChutes(PLANE); CHS.used=false; CHS.tdAt=0; syncPlane();
+  if(PLANE&&PLANE.gear){ PLANE.gear.t=PLANE.gear.target=1; applyGear(PLANE.gear); } resetSuspension(PLANE); removeChutes(PLANE); CHS.used=false; CHS.tdAt=0; rearm(PLANE); CMB.lock=null; syncPlane();
 }
 const resetToHangar=()=>{ if(PLANE) placeOnGround(PLANE.park.pos,PLANE.park.yaw); };
 function resetToRunway(){ placeOnGround(RW_START,0); }        // R: lined up on the Runway 36 threshold
@@ -1413,6 +1423,8 @@ addEventListener('keydown',e=>{ keys[e.code]=1;
   if(e.code==='KeyR'&&MODE==='flight') resetToRunway();
   if(e.code==='KeyG'&&!e.repeat) toggleGear();
   if(e.code==='KeyP'&&!e.repeat) chuteKey();
+  if(e.code==='KeyT'&&!e.repeat) tryLock();
+  if(e.code==='Space'&&!e.repeat) fireAAM();
   if(e.code==='KeyE'&&MODE==='ground'&&nearJet) board(nearJet);
 });
 addEventListener('keyup',e=>{ keys[e.code]=0; });
@@ -1437,7 +1449,8 @@ function board(J){
   if(!J) return;
   const who=NET.claims.get(J.key); if(who){ flash(who+' is already flying the '+J.name,2.5); return; }
   if(PLANE&&PLANE!==J){ resetSuspension(null); applySuspension(PLANE); }    // the jet you left settles back to neutral
-  PLANE=J; currentJet=J.key; attachTaxiLight(J); J.velRef=P.vel;
+  PLANE=J; currentJet=J.key; attachTaxiLight(J); J.velRef=P.vel; rearm(J); CMB.lock=null;
+  if(ARMED&&!JETS[J.key].arm) flash('Weapons are fitted to the F-16 for now',2.5);
   MODE='boarding'; $('prompt').hidden=true; $('footkeys').hidden=true; if(document.exitPointerLock) document.exitPointerLock();
   resetToHangar(); initAudio(); P.rpm=0; engineOn=true;          // engine start: RPM winds up to idle while the canopy closes
   // you're in the seat: cockpit view, canopy comes down over you, then the avionics boot
@@ -1607,6 +1620,162 @@ function chuteKey(){
   if(deployChutes(J)){ CHS.used=true; flash('DRAG CHUTE',1.6); }
 }
 
+// ---------- weapons: AIM-9 Sidewinders on the wingtip rails, 2,000 lb JDAMs (GBU-31) on the mid-wing pylons ----------
+let ARMED=(()=>{ try{ return localStorage.getItem('dustyard.armed')==='1'; }catch(e){ return false; } })();
+const WPN={ tpl:null, loading:null };
+function loadWeapons(){
+  if(WPN.tpl||WPN.loading) return WPN.loading;
+  WPN.loading=loadGLB('models/fly/weapons.glb').then(g=>{
+    g.scene.updateMatrixWorld(true);
+    const grab=want=>{ let mesh=null; const key=want.replace(/[\s_]/g,'').toLowerCase();
+      g.scene.traverse(o=>{ if(mesh||!o.name||o.name.replace(/[\s_]/g,'').toLowerCase()!==key) return; o.traverse(q=>{ if(q.isMesh&&!mesh) mesh=q; }); });
+      if(!mesh) return null;
+      const geo=mesh.geometry.clone().applyMatrix4(mesh.matrixWorld); geo.computeBoundingBox();
+      const c=geo.boundingBox.getCenter(new V3()); geo.translate(-c.x,-c.y,-c.z);
+      geo.rotateY(-Math.PI/2);                                      // nose is -Z in the file -> +X, the jets' model-space nose
+      geo.computeBoundingBox(); geo.computeBoundingSphere();
+      return { geo, mat:mesh.material }; };
+    WPN.tpl={ aim9:grab('AIM-9 Sidewinder_12'), jdam:grab('JDAM_1') };
+    for(const k in HJ) mountStores(HJ[k]);
+    for(const r of NET.remotes.values()) if(r.jet) mountStores(r.jet);
+  }).catch(()=>{ WPN.loading=null; });
+  return WPN.loading;
+}
+function mountStores(J){
+  const arm=JETS[J.key]&&JETS[J.key].arm; if(!arm||!WPN.tpl||J.stores) return;
+  const m=J.model, S=m.scale.x; J.stores=[];
+  for(const st of arm){ const t=WPN.tpl[st.w]; if(!t) continue;
+    for(const side of [1,-1]){ const me=new THREE.Mesh(t.geo,t.mat); me.scale.setScalar(1/S); me.position.set(st.p[0],st.p[1],side*st.p[2]); me.castShadow=true; m.add(me);
+      J.stores.push({ w:st.w, side, mesh:me, on:true }); } }
+  if(J.armed===undefined) J.armed=HJ[J.key]===J&&ARMED;
+  applyStores(J);
+}
+function applyStores(J){ if(J&&J.stores) for(const s of J.stores) s.mesh.visible=!!J.armed&&s.on; }
+function rearm(J){ if(!J) return; J.armed=ARMED&&!!JETS[J.key].arm; if(J.stores) J.stores.forEach(s=>s.on=true); applyStores(J); }
+function storeMask(J){ if(!J||!J.armed||!J.stores) return 0; let m=0; J.stores.forEach((s,i)=>{ if(s.on) m|=1<<i; }); return m; }
+function setArmed(v){ ARMED=v; try{ localStorage.setItem('dustyard.armed',v?'1':'0'); }catch(e){} const b=$('armbtn'); if(b) b.setAttribute('aria-pressed',v?'true':'false');
+  for(const k in HJ) if(HJ[k]!==PLANE||MODE==='menu'||MODE==='ground') rearm(HJ[k]); }
+{ const b=$('armbtn'); if(b){ b.setAttribute('aria-pressed',ARMED?'true':'false'); b.addEventListener('click',()=>setArmed(!ARMED)); } }
+
+// ---- AIM-9: lock (T), fire (Space), proportional-navigation guidance, smoke trail, launch sound ----
+const CMB={ lock:null, missiles:[], smoke:[], mid:0, tone:null, toneG:null };
+const _cv1=new V3(), _cv2=new V3(), _cv3=new V3();
+function tryLock(){
+  if(MODE!=='flight'||!PLANE) return;
+  if(!PLANE.armed||!PLANE.stores){ flash(JETS[PLANE.key].arm?'Not armed — choose "Armed jet" in the menu':'Weapons are fitted to the F-16 for now',2.2); return; }
+  const f=fwd(); let best=null, bA=1e9;
+  for(const r of NET.remotes.values()){ if(r.m!=='f'||!r.jet||!r.jet.obj.visible) continue;
+    _cv1.copy(r.shown).sub(P.pos); const d=_cv1.length(); if(d>14000||d<120) continue;
+    const a=Math.acos(clamp(_cv1.dot(f)/d,-1,1)); if(a<0.6&&a<bA){ bA=a; best=r; } }
+  if(best){ CMB.lock=best.id; flash('LOCKED — '+best.n+' · Space to fire',2.5); }
+  else { CMB.lock=null; flash(NET.remotes.size?'No jet in front of you within 14 km':'No other pilots flying — targets are other players online',2.2); }
+}
+function fireAAM(){
+  if(MODE!=='flight'||!PLANE) return;
+  const rails=PLANE.armed&&PLANE.stores?PLANE.stores.filter(s=>s.w==='aim9'&&s.on):[];
+  if(!rails.length){ flash(PLANE.armed?'No AIM-9s left':'Not armed',1.6); return; }
+  const r=CMB.lock&&NET.remotes.get(CMB.lock); if(!r){ flash('No lock — press T with a jet in front of you',2); return; }
+  const st=rails[0]; st.on=false; st.mesh.visible=false;
+  const p=st.mesh.getWorldPosition(new V3());
+  const id=NET.id+'-'+(++CMB.mid), v=P.vel.clone();
+  launchMissile({ id, owner:NET.id, p, v, tgt:r.id, local:true });
+  netEvent('msl',{ id, owner:NET.id, by:myName, tgt:r.id, p:[r2(p.x),r2(p.y),r2(p.z)], v:[r2(v.x),r2(v.y),r2(v.z)] });
+  flash('FOX 2',1.2);
+}
+function netEvent(ev,payload){ if(NET.ch&&NET.live) try{ const q=NET.ch.send({ type:'broadcast', event:ev, payload }); if(q&&q.catch) q.catch(()=>{}); }catch(e){} }
+function onRemoteMissile(p){
+  if(!p||typeof p.id!=='string'||!Array.isArray(p.p)||!Array.isArray(p.v)||CMB.missiles.some(m=>m.id===p.id)) return;
+  launchMissile({ id:p.id, owner:p.owner, p:new V3(+p.p[0]||0,+p.p[1]||0,+p.p[2]||0), v:new V3(+p.v[0]||0,+p.v[1]||0,+p.v[2]||0), tgt:p.tgt, local:false });
+  if(p.tgt===NET.id&&MODE==='flight'){ flash('⚠ MISSILE LAUNCH — '+cleanName(p.by)+' fired at you · break hard!',3); warnBeep(); }
+}
+function launchMissile(o){
+  const t=WPN.tpl&&WPN.tpl.aim9; if(!t) return;
+  const mesh=new THREE.Mesh(t.geo,t.mat); mesh.castShadow=true; scene.add(mesh);
+  const flame=new THREE.Sprite(new THREE.SpriteMaterial({ map:getGlow(), color:0xffb060, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending }));
+  flame.scale.setScalar(2.2); scene.add(flame);
+  const M={ id:o.id, owner:o.owner, local:o.local, tgt:o.tgt, pos:o.p.clone(), vel:o.v.clone().add(_cv1.set(0,-3,0)), prev:o.p.clone(), t:0, mesh, flame, lost:false, emitD:0, done:false };
+  CMB.missiles.push(M); missileSound(M.pos);
+}
+function targetState(id){                       // where the missile's target is now (another pilot, or me)
+  if(id===NET.id) return MODE==='flight'?{ p:P.pos, v:P.vel }:null;
+  const r=NET.remotes.get(id); return r&&r.m==='f'?{ p:r.shown, v:r.vel }:null;
+}
+function stepMissile(M,dt){
+  M.t+=dt; const T=M.t, sp=Math.max(M.vel.length(),1), dir=_cv1.copy(M.vel).divideScalar(sp);
+  const acc=_cv2.set(0,-G0,0);
+  if(T>0.12&&T<2.6) acc.addScaledVector(dir,190);                                  // rocket motor (~19 g) for ~2.5 s
+  acc.addScaledVector(dir,-3.2e-5*clamp(rhoAt(M.pos.y)/1.225,0.1,1)*sp*sp);           // drag
+  const tg=targetState(M.tgt);
+  if(tg&&!M.lost&&T>0.25){
+    const r=_cv3.copy(tg.p).sub(M.pos), dist=r.length();
+    if(Math.acos(clamp(r.dot(dir)/dist,-1,1))>1.0) M.lost=true;                    // target left the seeker's field of view
+    else { // true proportional navigation: a = N · (LOS rate × missile velocity), lateral only, ≤ 40 g
+      const vr=new V3().subVectors(tg.v,M.vel), om=new V3().crossVectors(r,vr).divideScalar(dist*dist);
+      const a=new V3().crossVectors(om,M.vel).multiplyScalar(4.2); a.y+=G0; a.addScaledVector(dir,-a.dot(dir));
+      if(a.length()>40*G0) a.setLength(40*G0); acc.add(a); }
+  }
+  M.prev.copy(M.pos); M.vel.addScaledVector(acc,dt); M.pos.addScaledVector(M.vel,dt);
+  // proximity fuse: closest approach over this step (closure can be >1 km/s)
+  if(tg&&M.local){ const a0=_cv1.copy(M.prev).sub(tg.p).addScaledVector(tg.v,dt), a1=_cv3.copy(M.pos).sub(tg.p), d=a1.clone().sub(a0);
+    const u=clamp(-a0.dot(d)/Math.max(d.lengthSq(),1e-6),0,1); if(a0.addScaledVector(d,u).length()<9){ detonate(M,true); return; } }
+  if(M.pos.y<groundAt(M.pos.x,M.pos.z)+1||T>24){ detonate(M,false); return; }
+  // visuals: body along velocity, motor flame, smoke puffs every few metres
+  M.mesh.position.copy(M.pos); M.mesh.quaternion.setFromUnitVectors(_cv1.set(1,0,0),_cv3.copy(M.vel).normalize());
+  const burn=T>0.12&&T<2.6; M.flame.visible=burn; M.flame.position.copy(M.pos).addScaledVector(_cv3,-1.7); M.flame.material.opacity=0.75+Math.random()*0.25;
+  M.emitD+=M.vel.length()*dt; const gap=burn?5:11;
+  while(M.emitD>gap){ M.emitD-=gap; emitSmoke(_cv1.copy(M.pos).addScaledVector(_cv3,-1.6-M.emitD), burn); }
+}
+function detonate(M,hit){
+  if(M.done) return; M.done=true; scene.remove(M.mesh); scene.remove(M.flame); M.flame.material.dispose();
+  explode(M.pos.clone());
+  if(M.local){ netEvent('mx',{ id:M.id, p:[r2(M.pos.x),r2(M.pos.y),r2(M.pos.z)] }); if(hit){ netEvent('hit',{ id:M.tgt, by:myName }); flash('SPLASH — target hit',2.5); } }
+}
+function emitSmoke(p,burn){
+  let sp=CMB.smoke.find(q=>!q.live);
+  if(!sp){ if(CMB.smoke.length>1400) return; sp={ s:new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:0xe6e8ea, transparent:true, depthWrite:false })) }; scene.add(sp.s); CMB.smoke.push(sp); }
+  sp.live=true; sp.t=0; sp.life=burn?7:4.5; sp.a=burn?0.62:0.32; sp.s.visible=true; sp.s.position.copy(p).add(_cv2.set((Math.random()-.5)*0.4,(Math.random()-.5)*0.4,(Math.random()-.5)*0.4));
+}
+function updateCombat(dt){
+  for(let i=CMB.missiles.length-1;i>=0;i--){ const M=CMB.missiles[i]; if(!M.done) stepMissile(M,dt); if(M.done) CMB.missiles.splice(i,1); }
+  for(const q of CMB.smoke){ if(!q.live) continue; q.t+=dt; const k=q.t/q.life; if(k>=1){ q.live=false; q.s.visible=false; continue; }
+    q.s.scale.setScalar(1.3+q.t*1.6); q.s.material.opacity=q.a*Math.pow(1-k,1.6); q.s.position.y+=dt*0.25; }
+  // lock upkeep, target box and the seeker tone
+  const box=$('tbox'), wp=$('wpn'), r=CMB.lock&&NET.remotes.get(CMB.lock);
+  let locked=false;
+  if(r&&MODE==='flight'){ _cv1.copy(r.shown).sub(P.pos); const d=_cv1.length(), a=Math.acos(clamp(_cv1.dot(fwd())/d,-1,1));
+    if(r.m!=='f'||d>18000||a>1.1){ CMB.lock=null; flash('Lock lost',1.4); }
+    else { locked=true; _cv2.copy(r.shown).project(camera);
+      if(_cv2.z<1&&Math.abs(_cv2.x)<1.1&&Math.abs(_cv2.y)<1.1){ box.hidden=false; box.style.left=((_cv2.x+1)/2*innerWidth)+'px'; box.style.top=((1-_cv2.y)/2*innerHeight)+'px';
+        box.firstChild.textContent=r.n+' · '+(d>=1000?(d/1000).toFixed(1)+' km':Math.round(d)+' m'); } else box.hidden=true; } }
+  else if(CMB.lock&&MODE!=='flight') CMB.lock=null;
+  if(!locked) box.hidden=true;
+  const armed=MODE==='flight'&&PLANE&&PLANE.armed&&PLANE.stores;
+  wp.hidden=!armed;
+  if(armed){ const n9=PLANE.stores.filter(s=>s.w==='aim9'&&s.on).length, nb=PLANE.stores.filter(s=>s.w==='jdam'&&s.on).length;
+    const t='AIM-9 ×'+n9+' · JDAM ×'+nb+(locked?' · <b>LOCK</b>':' · T to lock'); if(wp.dataset.t!==t){ wp.dataset.t=t; wp.innerHTML=t; } }
+  seekerTone(locked&&armed&&PLANE.stores.some(s=>s.w==='aim9'&&s.on));
+}
+// sounds: launch roar (noise through band-pass + rumble), the AIM-9 lock growl, a missile-warning beep
+let msNoise=null;
+function getNoise(){ if(msNoise||!AC) return msNoise; msNoise=AC.createBuffer(1,AC.sampleRate*3,AC.sampleRate); const d=msNoise.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1; return msNoise; }
+const rhoAt=y=>1.225*Math.exp(-Math.max(0,y)/8500);
+function missileSound(p){
+  if(!AC||!getNoise()) return; const vol=clamp(1-p.distanceTo(camera.position)/4000,0,1)*0.8; if(vol<0.02) return;
+  const t=AC.currentTime;
+  for(const [type,f,q,dur,k] of [['bandpass',900,0.6,2.8,1],['lowpass',260,0.7,3.2,0.9]]){
+    const src=AC.createBufferSource(); src.buffer=msNoise; const fl=AC.createBiquadFilter(); fl.type=type; fl.frequency.value=f; fl.Q.value=q;
+    const g=AC.createGain(); g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(vol*k,t+0.04); g.gain.exponentialRampToValueAtTime(0.0008,t+dur);
+    if(type==='bandpass') fl.frequency.exponentialRampToValueAtTime(420,t+dur);
+    src.connect(fl).connect(g).connect(AC.destination); src.start(t); src.stop(t+dur+0.1); }
+}
+function seekerTone(on){
+  if(!AC) return;
+  if(!CMB.tone){ CMB.tone=AC.createOscillator(); CMB.tone.type='triangle'; CMB.tone.frequency.value=1150; const lfo=AC.createOscillator(), lg=AC.createGain(); lfo.frequency.value=9; lg.gain.value=40; lfo.connect(lg).connect(CMB.tone.frequency); lfo.start();
+    CMB.toneG=AC.createGain(); CMB.toneG.gain.value=0; CMB.tone.connect(CMB.toneG).connect(AC.destination); CMB.tone.start(); }
+  CMB.toneG.gain.setTargetAtTime(on?0.05:0,AC.currentTime,0.05);
+}
+function warnBeep(){ if(!AC) return; const t=AC.currentTime; for(let i=0;i<6;i++){ const o=AC.createOscillator(), g=AC.createGain(); o.frequency.value=1500; g.gain.setValueAtTime(0.0001,t+i*0.16); g.gain.exponentialRampToValueAtTime(0.12,t+i*0.16+0.01); g.gain.exponentialRampToValueAtTime(0.0001,t+i*0.16+0.1); o.connect(g).connect(AC.destination); o.start(t+i*0.16); o.stop(t+i*0.16+0.12); } }
+
 // ---------- online: one shared airbase (Supabase Realtime broadcast + presence, same backend as Drift) ----------
 // Each client broadcasts its state ~10x/s. A jet someone is flying is "claimed": everyone else's parked
 // copy of it disappears from its hangar (and can't be boarded) and the pilot's live jet is drawn instead.
@@ -1631,6 +1800,9 @@ function netInit(){
   ch.on('broadcast',{ event:'st' },m=>onRemoteState(m&&m.payload));
   ch.on('broadcast',{ event:'boom' },m=>{ const p=m&&m.payload; if(!p||!Array.isArray(p.p)) return;
     explode(new V3(+p.p[0]||0,+p.p[1]||0,+p.p[2]||0)); const r=NET.remotes.get(p.id); if(r){ r.m='x'; flash(r.n+' crashed',2.5); } });
+  ch.on('broadcast',{ event:'msl' },m=>onRemoteMissile(m&&m.payload));
+  ch.on('broadcast',{ event:'mx' },m=>{ const p=m&&m.payload; const M=p&&CMB.missiles.find(x=>x.id===p.id); if(M&&Array.isArray(p.p)){ M.pos.set(+p.p[0]||0,+p.p[1]||0,+p.p[2]||0); detonate(M,false); } });
+  ch.on('broadcast',{ event:'hit' },m=>{ const p=m&&m.payload; if(p&&p.id===NET.id&&MODE==='flight') crash('SHOT DOWN','An AIM-9 fired by '+cleanName(p.by)+' hit your jet.'); });
   ch.on('presence',{ event:'leave' },ev=>{ if(ev&&ev.key) dropRemote(ev.key); });
   ch.on('presence',{ event:'sync' },netStatus);
   ch.subscribe(st=>{ if(st==='SUBSCRIBED'){ NET.live=true; netTrack(); NET.lastSend=0; } else if(st==='CHANNEL_ERROR'||st==='TIMED_OUT'||st==='CLOSED') NET.live=false; netStatus(); });
@@ -1643,7 +1815,7 @@ function netSend(){
   const pl={ id:NET.id, n:myName, m }; if(document.hidden) pl.h=1;
   if(m==='f'||m==='b'){ const J=PLANE; pl.k=J.key; pl.p=[r2(P.pos.x),r2(P.pos.y),r2(P.pos.z)]; pl.v=[r2(P.vel.x),r2(P.vel.y),r2(P.vel.z)];
     pl.q=[r4(P.quat.x),r4(P.quat.y),r4(P.quat.z),r4(P.quat.w)]; pl.g=J.gear?r2(J.gear.t):1; pl.c=J.canopy?r2(J.canopy.a):0;
-    pl.r=r2(P.rpm); pl.t=r2(P.thr); pl.s=[r2(ctrl.pitch),r2(ctrl.roll),r2(rudderIn())]; pl.pc=J.chutes&&J.chutes.length?1:0; pl.gl=r2(P.g); }
+    pl.r=r2(P.rpm); pl.t=r2(P.thr); pl.s=[r2(ctrl.pitch),r2(ctrl.roll),r2(rudderIn())]; pl.pc=J.chutes&&J.chutes.length?1:0; pl.gl=r2(P.g); pl.w=storeMask(J); }
   else if(m==='g'){ pl.p=[r2(FP.pos.x),r2(FP.pos.y),r2(FP.pos.z)]; pl.y=r2(FP.yaw); }
   try{ const p=NET.ch.send({ type:'broadcast', event:'st', payload:pl }); if(p&&p.catch) p.catch(()=>{}); }catch(e){}
 }
@@ -1681,7 +1853,7 @@ function onRemoteState(p){
   if(Array.isArray(p.q)){ r.quat.set(num(p.q,0,0),num(p.q,1,0),num(p.q,2,0),num(p.q,3,1)); if(r.quat.lengthSq()<1e-6) r.quat.set(0,0,0,1); r.quat.normalize(); }
   r.yaw=isFinite(p.y)?+p.y:r.yaw; r.g=isFinite(p.g)?clamp(+p.g,0,1):1; r.c=isFinite(p.c)?+p.c:0; r.rpm=isFinite(p.r)?clamp(+p.r,0,1):0; r.thr=isFinite(p.t)?clamp(+p.t,0,1.2):0;
   r.s=[num(p.s,0,0),num(p.s,1,0),num(p.s,2,0)].map(v=>clamp(v,-1,1));
-  r.k=JETS[p.k]?p.k:null; r.pc=p.pc===1?1:0; r.away=p.h===1; r.gG=isFinite(p.gl)?clamp(+p.gl,-3,10):1;
+  r.k=JETS[p.k]?p.k:null; r.pc=p.pc===1?1:0; r.away=p.h===1; r.gG=isFinite(p.gl)?clamp(+p.gl,-3,10):1; r.w=(p.w|0)&255;
   if((r.m==='f'||r.m==='b')&&r.k&&r.jetKey!==r.k&&r.loading!==r.k) loadRemoteJet(r,r.k);
 }
 function loadRemoteJet(r,key){
@@ -1690,7 +1862,7 @@ function loadRemoteJet(r,key){
     if(!NET.remotes.has(r.id)||r.loading!==key) return;
     if(r.jet) scene.remove(r.jet.obj);
     if(r.jet) removeChutes(r.jet);
-    const J=buildJet(g,JETS[key]); J.key=key; J.velRef=r.vel; r.jet=J; r.jetKey=key; r.loading=null; r.fresh=true; J.obj.visible=false;
+    const J=buildJet(g,JETS[key]); J.key=key; J.velRef=r.vel; mountStores(J); r.jet=J; r.jetKey=key; r.loading=null; r.fresh=true; J.obj.visible=false;
   }).catch(()=>{ r.loading=null; });
 }
 function dropRemote(id){
@@ -1718,6 +1890,7 @@ function updateNet(dt){
       if(jetOn){ J.obj.position.copy(r.shown); J.obj.quaternion.copy(r.sq);
         if(J.gear&&Math.abs(J.gear.t-r.g)>0.005){ J.gear.t=J.gear.target=r.g; applyGear(J.gear); }
         if(J.canopy) setCanopy(J.canopy,r.c);
+        if(J.stores){ J.armed=r.w>0; J.stores.forEach((st,i)=>st.on=!!(r.w&(1<<i))); applyStores(J); }
         setSurfaces(J,r.s[0],r.s[1],r.s[2]); flameFX(J,r.rpm,r.thr,r.m==='f',false); navLightsFX(J,true,now/1000);
         const has=J.chutes&&J.chutes.length;                                   // mirror their drag chute
         if(r.pc&&!has&&CHUTE_SRC) deployChutes(J); else if(!r.pc&&has) releaseChutes(J,r.vel); } }
@@ -1768,7 +1941,7 @@ function frame(t){
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateCam(dt); hud(); }
   else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
-  updateNet(dt); updateChutes(dt); updateVapor(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(); updateLights(t/1000); updateShadow(); updateAudio(); updateBoom(dt);
+  updateNet(dt); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(); updateLights(t/1000); updateShadow(); updateAudio(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   renderer.render(scene,camera);
 }
@@ -1786,7 +1959,7 @@ async function boot(){
     menuCam();
     requestAnimationFrame(frame);
     $('load').hidden=true; $('menu').hidden=false;
-    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500);
+    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200);
     netInit();
   }catch(e){ showErr(e.message||String(e)); }
 }
