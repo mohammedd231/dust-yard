@@ -71,7 +71,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v49</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v50</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -544,7 +544,7 @@ function buildJet(gltf, cfg){
   else if(canopy){ const S=m.scale.x; eye.position.set((canopy.cx-0.12*canopy.len)/S, (canopy.sill+Math.min(0.78,0.62*(canopy.top-canopy.sill)))/S, 0); }
   // from inside, the skin must render both faces (else the cockpit walls and canopy rails vanish); the HUD combiner is glass
   m.traverse(o=>{ if(!o.isMesh||o.material.isShaderMaterial) return;
-    if(/hud/i.test(o.material.name)){ o.material.transparent=true; o.material.opacity=0.14; o.material.depthWrite=false; }
+    if(/hud/i.test(o.material.name)){ o.material.transparent=true; o.material.opacity=0.05; o.material.depthWrite=false; }
     else if(!o.material.transparent) o.material.side=THREE.DoubleSide; });
   if(canopy) setCanopy(canopy, canopy.open);
   return { obj, holder, model:m, surf, ab, gear, canopy, cockpit, lights, name:cfg.name, baseY:holder.position.y,
@@ -575,12 +575,15 @@ function setupCockpit(J, ck){
   if(!ck) return;
   const m=J.model, mk=(w,h,cw,chh,blend)=>{ const cv=document.createElement('canvas'); cv.width=cw; cv.height=chh;
     const tex=new THREE.CanvasTexture(cv); tex.anisotropy=4;
-    const mat=new THREE.MeshBasicMaterial({ map:tex, transparent:!!blend, blending:blend?THREE.AdditiveBlending:THREE.NormalBlending, depthWrite:!blend,
+    const mat=new THREE.MeshBasicMaterial({ map:tex, transparent:true, alphaTest:blend?0:0.02, blending:blend?THREE.AdditiveBlending:THREE.NormalBlending, depthWrite:!blend,
       polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2, toneMapped:false });
     const pl=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat); pl.renderOrder=blend?6:2; return { cv, g:cv.getContext('2d'), tex, pl }; };
   const out={ items:[], hud:null, t:0 };
   for(const it of ck.items){ const n=new V3(it.n[0],it.n[1],it.n[2]).normalize(), r=it.k==='ded'?[256,96]:it.k==='fcr'||it.k==='hsd'?[256,240]:[160,160];
-    const o=mk(it.w,it.h,r[0],r[1],false); o.k=it.k; o.pl.position.set(it.c[0],it.c[1],it.c[2]).addScaledVector(n,0.025); o.pl.quaternion.setFromUnitVectors(new V3(0,0,1),n);
+    const o=mk(it.w,it.h,r[0],r[1],false); o.k=it.k; o.pl.position.set(it.c[0],it.c[1],it.c[2]).addScaledVector(n,0.025);
+    // square to the panel: face along its normal, "up" = the panel's own up direction (no twist)
+    const yv=new V3(0,1,0).addScaledVector(n,-n.y).normalize(), xv=new V3().crossVectors(yv,n);
+    o.pl.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xv,yv,n));
     m.add(o.pl); out.items.push(o); }
   const H=ck.hud, ho=mk(H.w,H.h,512,Math.round(512*H.h/H.w),true); ho.pl.position.set(H.c[0],H.c[1],H.c[2]); ho.pl.quaternion.setFromUnitVectors(new V3(0,0,1),new V3(-1,0,0));
   m.add(ho.pl); out.hud=ho;
