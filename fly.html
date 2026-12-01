@@ -71,7 +71,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v45</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v46</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -1120,7 +1120,7 @@ function loadChute(){
 const easeOutBack=x=>{ const c1=1.9, c3=c1+1; return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2); };
 function makeChute(D, yawOff){
   const s=D/CH_RAW_D, model=CHUTE_SRC.clone(true), g=new THREE.Group(); g.add(model); scene.add(g);
-  const pos=new Float32Array(9*2*3), geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  const pos=new Float32Array(5*2*3), geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
   const lines=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({ color:0xdfe5ea })); lines.frustumCulled=false; scene.add(lines);
   return { g, model, lines, pos, s, D, yawOff, t:0, free:false, eff:0, rad:0.07, ax:0.2, life:0,
            sway:Math.random()*10, dir:new V3(0,0,1), conf:new V3(), vel:new V3(), anchor:new V3() };
@@ -1134,8 +1134,9 @@ function poseChute(C, withRiser){
   C.g.quaternion.setFromUnitVectors(_cu, C.dir); C.model.scale.set(rd, ax, rd); C.g.updateMatrixWorld(true);
   const P8=C.pos; let k=0;
   const put=v=>{ P8[k++]=v.x; P8[k++]=v.y; P8[k++]=v.z; };
-  put(withRiser?C.anchor:C.conf); put(C.conf);                                   // riser: jet -> line confluence
-  for(let i=0;i<8;i++){ const a=i/8*Math.PI*2; put(C.conf); put(_ca.set(Math.cos(a)*CH_BASE_R,0,Math.sin(a)*CH_BASE_R).applyMatrix4(C.model.matrixWorld)); }
+  // five suspension lines fanning from the chute housing on the tail (or the bundled end once released) to the canopy skirt
+  for(let i=0;i<5;i++){ const a=i/5*Math.PI*2+0.3;
+    put(withRiser?C.anchor:C.conf); put(_ca.set(Math.cos(a)*CH_BASE_R,0,Math.sin(a)*CH_BASE_R).applyMatrix4(C.model.matrixWorld)); }
   C.lines.geometry.attributes.position.needsUpdate=true;
 }
 function deployChutes(J){
