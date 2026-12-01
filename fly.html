@@ -69,7 +69,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v35</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v36</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -96,13 +96,14 @@
 </div>
 <div id="menu" hidden>
   <h1>Aegean Coast</h1>
-  <p>Three hangars, three jets. Walk up to any of them and press <b>E</b> to climb in, then taxi out to Runway 36. Everyone on this page shares the same airbase.</p>
+  <p>Four hangars, four jets. Walk up to any of them and press <b>E</b> to climb in, then taxi out to Runway 36. Everyone on this page shares the same airbase.</p>
   <div id="nickrow">Callsign <input id="nick" maxlength="16" autocomplete="off" spellcheck="false"></div>
   <div style="font-size:14px;opacity:.75">Start next to:</div>
   <div id="jetsel">
     <button class="jetbtn" data-jet="typhoon" aria-pressed="true" type="button">Typhoon</button>
     <button class="jetbtn" data-jet="rafale" aria-pressed="false" type="button">Rafale</button>
     <button class="jetbtn" data-jet="jf17" aria-pressed="false" type="button">JF-17</button>
+    <button class="jetbtn" data-jet="f16" aria-pressed="false" type="button">F-16</button>
   </div>
   <button id="go">Walk out to the hangars</button>
   <div id="netmenu"></div>
@@ -135,8 +136,8 @@ const RWTOP=20.3;                     // runway top surface (jets sit here so ge
 // You taxi out along the taxiway (z = -200) onto Runway 36, line up north and take off.
 const PARK_YAW=Math.PI/2;
 // three hangars side by side on the apron, one jet in each
-const JET_ORDER=['typhoon','rafale','jf17'];
-const SPOTS={ typhoon:new V3(160,RWTOP,-236), rafale:new V3(160,RWTOP,-200), jf17:new V3(160,RWTOP,-164) };
+const JET_ORDER=['typhoon','rafale','jf17','f16'];
+const SPOTS={ typhoon:new V3(160,RWTOP,-254), rafale:new V3(160,RWTOP,-218), jf17:new V3(160,RWTOP,-182), f16:new V3(160,RWTOP,-146) };
 const SP=SPOTS.rafale, TAXI_X=104;                     // TAXI_X: the north-south taxi line in front of the hangars
 const RW_START=new V3(0, RWTOP, 1350);                 // Runway 36 threshold (R resets here, lined up)
 const _Y=new V3(0,1,0);
@@ -158,6 +159,31 @@ const FOG=0xaac3d6; scene.fog=new THREE.Fog(FOG,1800,17500);
 const camera=new THREE.PerspectiveCamera(62, innerWidth/innerHeight, 0.3, 42000);
 scene.add(new THREE.HemisphereLight(0xd4e8ff,0x46563a,0.85));
 const sun=new THREE.DirectionalLight(0xfff0d4,1.0); sun.position.set(-0.45,1,0.35).multiplyScalar(10000); scene.add(sun);
+// real-time shadows: one sun shadow map that follows whatever you're looking at (jet, pilot on foot, the hangars)
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const SUN_DIR=new V3(-0.45,1,0.35).normalize();
+sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.04;
+scene.add(sun.target);
+const _sf=new V3(); let shadowHalf=0, shadowFar=0;
+function updateShadow(){
+  if(MODE==='flight'||MODE==='boarding'||MODE==='crashed') _sf.copy(P.pos); else if(MODE==='ground') _sf.copy(FP.pos); else _sf.set(160,RWTOP,-200);
+  const half=MODE==='menu'?95:32, agl=Math.max(0,_sf.y-groundAt(_sf.x,_sf.z));
+  const far=Math.min(6000,700+agl/SUN_DIR.y+150);      // the shadow lies along the same sun ray, so only the depth range must reach the ground
+  sun.target.position.copy(_sf); sun.position.copy(_sf).addScaledVector(SUN_DIR,600);
+  const c=sun.shadow.camera;
+  if(half!==shadowHalf||Math.abs(far-shadowFar)>40){ shadowHalf=half; shadowFar=far; c.left=-half; c.right=half; c.top=half; c.bottom=-half; c.near=1; c.far=far; c.updateProjectionMatrix(); }
+}
+// taxi / landing light: a forward spotlight under the nose of the jet you're flying, on with the gear down
+const taxiLight=new THREE.SpotLight(0xfff4e0,0,170,0.33,0.55,1.2); scene.add(taxiLight); scene.add(taxiLight.target);
+function attachTaxiLight(J){
+  const G=J.gear, nose=G&&G.items.find(i=>i.kind==='leg'&&i.nose), z=nose?nose.zj-0.4:-5;
+  J.obj.add(taxiLight); J.obj.add(taxiLight.target); taxiLight.position.set(0,1.1,z); taxiLight.target.position.set(0,0,z-60);
+}
+function updateLights(t){
+  const live=(MODE==='flight'||MODE==='boarding')&&engineOn;
+  for(const k in HJ) navLightsFX(HJ[k], HJ[k]===PLANE&&live, t);
+  taxiLight.intensity=(MODE==='flight'&&engineOn&&gearDown())?3.2:0;
+}
 {
   const sky=new THREE.Mesh(new THREE.SphereGeometry(30000,32,16), new THREE.ShaderMaterial({
     side:THREE.BackSide, depthWrite:false, fog:false,
@@ -196,7 +222,7 @@ function buildTerrain(){
     const j=0.94+hash2(i*.37,i*.11)*0.1; c2.copy(c).multiplyScalar(j); cols[i*3]=c2.r;cols[i*3+1]=c2.g;cols[i*3+2]=c2.b;
   }
   g.setAttribute('color',new THREE.BufferAttribute(cols,3)); g.computeVertexNormals();
-  scene.add(new THREE.Mesh(g, new THREE.MeshPhongMaterial({ vertexColors:true, flatShading:true, shininess:0 })));
+  const terr=new THREE.Mesh(g, new THREE.MeshPhongMaterial({ vertexColors:true, flatShading:true, shininess:0 })); terr.receiveShadow=true; scene.add(terr);
   const water=new THREE.Mesh(new THREE.PlaneGeometry(90000,90000), new THREE.MeshPhongMaterial({ color:0x3b6e8c, specular:0x40566a, shininess:50 }));
   water.rotation.x=-Math.PI/2; scene.add(water);
 }
@@ -226,17 +252,17 @@ function runwayTexture(){
 }
 function buildAirfield(){
   const rw=new THREE.Mesh(new THREE.PlaneGeometry(RW_W,RW_LEN), new THREE.MeshLambertMaterial({ map:runwayTexture() }));
-  rw.rotation.x=-Math.PI/2; rw.position.y=20.28; scene.add(rw);
+  rw.rotation.x=-Math.PI/2; rw.position.y=20.28; rw.receiveShadow=true; scene.add(rw);
   const apron=new THREE.Mesh(new THREE.PlaneGeometry(150,700), new THREE.MeshLambertMaterial({ color:0x5b5f63 }));
-  apron.rotation.x=-Math.PI/2; apron.position.set(150,20.26,0); scene.add(apron);
+  apron.rotation.x=-Math.PI/2; apron.position.set(150,20.26,0); apron.receiveShadow=true; scene.add(apron);
   const twy=new THREE.Mesh(new THREE.PlaneGeometry(60,18), new THREE.MeshLambertMaterial({ color:0x44484d }));
-  twy.rotation.x=-Math.PI/2; twy.position.set(50,20.27,-200); twy.scale.x=64/60; scene.add(twy);
+  twy.rotation.x=-Math.PI/2; twy.position.set(50,20.27,-200); twy.scale.x=64/60; twy.receiveShadow=true; scene.add(twy);
   // yellow taxi line: hangar -> taxiway -> runway centreline
   const yl=new THREE.MeshBasicMaterial({ color:0xf2c230 });
   const line=(x0,z0,x1,z1)=>{ const L=Math.hypot(x1-x0,z1-z0), m=new THREE.Mesh(new THREE.PlaneGeometry(L,0.35),yl);
     m.rotation.x=-Math.PI/2; m.rotation.z=-Math.atan2(z1-z0,x1-x0); m.position.set((x0+x1)/2,20.295,(z0+z1)/2); scene.add(m); };
   line(0,-200,TAXI_X,-200);                                                       // runway -> taxi line in front of the hangars
-  line(TAXI_X,SPOTS.typhoon.z,TAXI_X,SPOTS.jf17.z);
+  line(TAXI_X,SPOTS.typhoon.z,TAXI_X,SPOTS.f16.z);
   for(const k of JET_ORDER) line(TAXI_X,SPOTS[k].z,SPOTS[k].x-8,SPOTS[k].z);    // one lead-in line per hangar
   const hold=new THREE.Mesh(new THREE.PlaneGeometry(0.5,16), yl); hold.rotation.x=-Math.PI/2; hold.position.set(32,20.295,-200); scene.add(hold);   // hold-short line
   const hangarMat=new THREE.MeshPhongMaterial({ color:0x9aa0a3, flatShading:true });
@@ -276,21 +302,40 @@ function fit(obj,target){ const bb=new THREE.Box3().setFromObject(obj), sz=bb.ge
 function groundObj(obj){ obj.updateMatrixWorld(true); const bb=new THREE.Box3().setFromObject(obj); obj.position.y-=bb.min.y; }
 
 let PLANE=null, currentJet='typhoon';
-// Jet roster. Each model is fit to ~16-17 m with its nose on +X in model space.
-//  surfaces: real movable control-surface nodes (only the JF-17 ships them as separate parts)
-//  gear:     real landing-gear nodes. parts = struts/wheels (retract up into the jet),
-//            doors = open gear doors (hidden once the gear is up), closed = closed-door
-//            panels shown only when the gear is up. The Typhoon model has no landing gear.
+// Jet roster. Each model is scaled to the real aircraft's length, nose on +X in model space.
+//  surfaces: real movable control surfaces. The JF-17 ships them as separate parts (n:...). The other
+//            models weld them into one airframe mesh, so they are cut out of the REAL skin along their
+//            hinge lines (cutSurface below) — all numbers are native model units, measured from the meshes.
+//  gear:     real landing-gear meshes; legs fold on hinges into the bays; closed = bay doors shown when up.
+// horizontal surface pair (right wing +Z, mirrored left): x in [xLo,xHi], span |z| in [z0,z1], skin y in [y0,y1], hinge at (hx,hy)
+const hsurf=(use,xLo,xHi,z0,z1,y0,y1,hx,hy)=>[1,-1].map(s=>({ use, side:s, yf:[y0,y1], hinge:[hx,hy,0], axis:[0,0,1],
+  cut:[[xLo,0,0,1,0,0],[xHi,0,0,-1,0,0],[0,0,s*z0,0,0,s],[0,0,s*z1,0,0,-s]] }));
+// rudder: the fin skin aft of the hinge line A(ax,ay) -> B(bx,by), between those two heights
+const rudder=(ax,ay,bx,by)=>{ const L=Math.hypot(bx-ax,by-ay), dx=(bx-ax)/L, dy=(by-ay)/L;
+  return { use:'rudder', hinge:[ax,ay,0], axis:[dx,dy,0],
+    cut:[[ax,ay,0,-dy,dx,0],[0,ay+0.2,0,0,1,0],[0,by-0.2,0,0,-1,0],[0,0,-2.5,0,0,1],[0,0,2.5,0,0,-1]] }; };
+const gear3=(xNose,hide,closed)=>({ legs:[ {mesh:'Object_16', where:{xMin:xNose},         axis:'z', angle:-1.55},   // nose leg folds back
+                                           {mesh:'Object_16', where:{xMax:xNose,zMax:0}, axis:'x', angle:-1.5},    // left main folds inward
+                                           {mesh:'Object_16', where:{xMax:xNose,zMin:0}, axis:'x', angle: 1.5} ], // right main folds inward
+                                    hide:[hide], closed:[closed] });
 const JETS={
-  typhoon:{ name:'Eurofighter Typhoon', file:'models/fly/typhoon.glb', fit:17, canopy:{ nodes:['Object_12'], closed:0, open:0.62 },                                   // rear-hinged, lifts up surfaces:[], gear:null,
-            exhaust:{ x:-10.42, y:-0.51, z:[-0.50,0.50], r:0.42 } },
-  rafale: { name:'Dassault Rafale M',   file:'models/fly/rafale.glb',  fit:17, canopy:{ nodes:['Rafale-canopy_1'], frameFrom:['Object_4'], side:true, closed:0, open:1.2 },                  // side-hinged, swings open to the right surfaces:[],
+  typhoon:{ name:'Eurofighter Typhoon', file:'models/fly/typhoon.glb', fit:15.96,
+            canopy:{ nodes:['Canopy_1'], frameFrom:['Object_4'], closed:0, open:0.62 },                 // rear-hinged, lifts up
+            exhaust:{ x:-43.5, y:0.21, z:[-4.45,4.45], r:3.4 },
+            surfaces:[ ...hsurf('canard', 63,81, 6.8,20, -3,1.3, 71,-1.5),                         // all-moving foreplanes
+                       ...hsurf('elevon',-19.5,-10.5, 12.5,31, -4.8,-1.8, -10.5,-3.2),          // inboard flaperons
+                       ...hsurf('elevon',-19.5,-10.5, 31,50.5, -4.8,-1.8, -10.5,-3.2),          // outboard flaperons
+                       rudder(-35.6,7.6,-44.6,30) ],
+            gear:gear3(27,'LandingLight_7','LandingOff_5') },
+  rafale: { name:'Dassault Rafale M',   file:'models/fly/rafale.glb',  fit:15.27,
+            canopy:{ nodes:['Rafale-canopy_1'], frameFrom:['Object_4'], side:true, closed:0, open:1.2 },  // side-hinged, swings open to the right
             exhaust:{ x:-40.4, y:3.5, z:[-4.1,4.1], r:4.4 },
-            gear:{ legs:[ {mesh:'Object_16', where:{xMin:40},         axis:'z', angle:-1.55},   // nose leg folds back
-                          {mesh:'Object_16', where:{xMax:40,zMax:0}, axis:'x', angle:-1.5},    // left main folds inward
-                          {mesh:'Object_16', where:{xMax:40,zMin:0}, axis:'x', angle: 1.5} ],  // right main folds inward
-                   hide:['Rafale-landingOnLight_7'], closed:['Rafale-landingOff_5'] } },
-  jf17:   { name:'JF-17 Thunder',       file:'models/fly/jf17.glb',    fit:16, canopy:{ nodes:['Object026_JF-17_0','Object033_JF-17_glass_0'], closed:-0.99, open:0 }, // frame + glass, modelled raised
+            surfaces:[ ...hsurf('canard', 36,57, 13.5,25, -4.5,6, 46,0.5),
+                       ...hsurf('elevon',-25.5,-15.3, 12.5,31, -2.4,1.6, -15.3,-0.9),
+                       ...hsurf('elevon',-25.5,-15.3, 31,50, -2.4,1.6, -15.3,-0.9),
+                       rudder(-34.8,9.8,-43.6,30.2) ],
+            gear:gear3(40,'Rafale-landingOnLight_7','Rafale-landingOff_5') },
+  jf17:   { name:'JF-17 Thunder',       file:'models/fly/jf17.glb',    fit:14.93, canopy:{ nodes:['Object026_JF-17_0','Object033_JF-17_glass_0'], closed:-0.99, open:0 }, // frame + glass, modelled raised
             exhaust:{ x:-5.5, y:1.97, z:[0], r:0.5 },
             surfaces:[
               {n:'Object034_JF-17_0',use:'stab',side:-1,hinge:0.45},   // all-moving horizontal tail: pitch + differential roll
@@ -306,12 +351,68 @@ const JETS={
                           {mesh:'Object023_JF-17_0', where:{zMin:0}, axis:'x', angle: 1.5} ],
                    doors:[ {mesh:'Object029_JF-17_0', axis:'x', angle:-1.5}, {mesh:'Object030_JF-17_0', axis:'x', angle:-1.5},   // doors swing shut
                            {mesh:'Object031_JF-17_0', axis:'x', angle: 1.5}, {mesh:'Object032_JF-17_0', axis:'x', angle: 1.5} ] } },
+  f16:    { name:'F-16 Fighting Falcon', file:'models/fly/f16.glb',    fit:15.06,
+            canopy:{ nodes:['F-16-canopy_1'], frameFrom:['Object_4'], closed:0, open:0.7 },             // rear-hinged bubble canopy
+            exhaust:{ x:-43.4, y:0, z:[0], r:4.3 },
+            surfaces:[ ...hsurf('stab',-46,-19.5, 10.3,29, -5.5,1.5, -31,-2.5),                      // all-moving stabilators (separate parts in the mesh)
+                       ...hsurf('flap',-11.5,-4.5, 10.6,33, -1.5,2, -4.5,0.35),                    // flaperons
+                       rudder(-36.8,11.6,-44.6,30.4) ],
+            gear:gear3(28,'F-16-landingOnLight_7','F-16-landingOff_5') },
 };
 // Convert a model-space direction into a node's parent frame. The FBX-based models nest every
 // part under parents rotated 90° (Z-up -> Y-up), so "spanwise" in the parent frame is NOT its Z axis.
 function dirInParent(parent, at, dir){
   const a=parent.worldToLocal(at.clone()), b=parent.worldToLocal(at.clone().add(dir));
   return b.sub(a).normalize();
+}
+// Cut a control surface out of a welded airframe mesh: keep the triangles (and the pieces of triangles,
+// clipped exactly at the hinge line) that lie inside every plane of s.cut (native units, n points inward),
+// move them into their own mesh and hang it on a pivot along the real hinge line.
+function cutSurface(m, s){
+  const src=m.getObjectByName(s.src||'Object_4'); if(!src||!src.isMesh) return null;
+  m.updateMatrixWorld(true);
+  const S=m.scale.x, M=src.matrixWorld;
+  const g=src.geometry.index?src.geometry.toNonIndexed():src.geometry;
+  const names=Object.keys(g.attributes), A=names.map(nm=>g.attributes[nm]), P=g.attributes.position, n=P.count;
+  const DEN={ Int8Array:127, Uint8Array:255, Int16Array:32767, Uint16Array:65535 };
+  const read=(at,i)=>{ const r=[at.getX(i),at.getY(i),at.getZ(i),at.getW(i)].slice(0,at.itemSize), d=at.normalized?DEN[at.array.constructor.name]:0;
+    return d?r.map(x=>Math.max(-1,x/d)):r; };
+  const nat=new Float32Array(n*3), v=new V3();
+  for(let i=0;i<n;i++){ v.fromBufferAttribute(P,i).applyMatrix4(M).divideScalar(S); nat[i*3]=v.x; nat[i*3+1]=v.y; nat[i*3+2]=v.z; }
+  const planes=s.cut.map(c=>({ p:[c[0],c[1],c[2]], n:new V3(c[3],c[4],c[5]).normalize() }));
+  const dist=(pl,q)=>(q[0]-pl.p[0])*pl.n.x+(q[1]-pl.p[1])*pl.n.y+(q[2]-pl.p[2])*pl.n.z;
+  const vtx=i=>({ q:[nat[i*3],nat[i*3+1],nat[i*3+2]], a:A.map(at=>read(at,i)) });
+  const mix=(u,w,t)=>({ q:u.q.map((x,k)=>x+(w.q[k]-x)*t), a:u.a.map((arr,j)=>arr.map((x,k)=>x+(w.a[j][k]-x)*t)) });
+  const keep=names.map(()=>[]), take=names.map(()=>[]);
+  const emit=(out,poly)=>{ for(let k=1;k+1<poly.length;k++) for(const p of [poly[0],poly[k],poly[k+1]]) p.a.forEach((arr,j)=>{ for(const x of arr) out[j].push(x); }); };
+  const copyTri=(out,i0)=>{ for(let k=0;k<3;k++) A.forEach((at,j)=>{ for(const x of read(at,i0+k)) out[j].push(x); }); };
+  const split=(poly,pl)=>{ const inn=[],out=[];
+    for(let k=0;k<poly.length;k++){ const a=poly[k], b=poly[(k+1)%poly.length], da=dist(pl,a.q), db=dist(pl,b.q);
+      (da>=0?inn:out).push(a);
+      if((da>=0)!==(db>=0)){ const c=mix(a,b,da/(da-db)); inn.push(c); out.push(c); } }
+    return [inn,out]; };
+  for(let i0=0;i0<n;i0+=3){
+    const q0=[nat[i0*3],nat[i0*3+1],nat[i0*3+2]], q1=[nat[i0*3+3],nat[i0*3+4],nat[i0*3+5]], q2=[nat[i0*3+6],nat[i0*3+7],nat[i0*3+8]];
+    if(s.yf&&(Math.min(q0[1],q1[1],q2[1])<s.yf[0]||Math.max(q0[1],q1[1],q2[1])>s.yf[1])){ copyTri(keep,i0); continue; }   // stores/fuselage above or below the skin
+    let outside=false, inside=true;
+    for(const pl of planes){ const a=dist(pl,q0), b=dist(pl,q1), c=dist(pl,q2);
+      if(a<0&&b<0&&c<0){ outside=true; break; } if(a<0||b<0||c<0) inside=false; }
+    if(outside){ copyTri(keep,i0); continue; }
+    if(inside){ copyTri(take,i0); continue; }
+    let poly=[vtx(i0),vtx(i0+1),vtx(i0+2)];
+    for(const pl of planes){ const [inn,o]=split(poly,pl); if(o.length>=3) emit(keep,o); poly=inn; if(poly.length<3) break; }
+    if(poly.length>=3) emit(take,poly);
+  }
+  if(!take[0].length) return null;
+  const mk=arrs=>{ const ng=new THREE.BufferGeometry(); names.forEach((nm,j)=>ng.setAttribute(nm,new THREE.Float32BufferAttribute(arrs[j],A[j].itemSize)));
+    ng.computeBoundingBox(); ng.computeBoundingSphere(); return ng; };
+  src.geometry=mk(keep);
+  const part=new THREE.Mesh(mk(take),src.material); part.name=src.name+'_'+s.use;
+  src.parent.add(part); part.position.copy(src.position); part.quaternion.copy(src.quaternion); part.scale.copy(src.scale);
+  const hw=new V3(s.hinge[0],s.hinge[1],s.hinge[2]).multiplyScalar(S);          // hinge point, model space
+  const parent=part.parent, piv=new THREE.Group(); parent.add(piv); piv.position.copy(parent.worldToLocal(hw.clone())); piv.attach(part);
+  const axis=dirInParent(parent, hw, new V3(s.axis[0],s.axis[1],s.axis[2]).normalize());
+  return { piv, cfg:s, axis, flip:parent.matrixWorld.determinant()<0?-1:1 };
 }
 function hingeSurface(m,s){
   const node=m.getObjectByName(s.n); if(!node) return null;
@@ -339,7 +440,9 @@ function setupGear(m, g){
     const hw=new V3((bb.min.x+bb.max.x)/2, bb.max.y, (bb.min.z+bb.max.z)/2);       // top of the strut / door edge
     parent.add(piv); piv.position.copy(parent.worldToLocal(hw.clone())); piv.attach(node);
     const axis=dirInParent(parent, hw, spec.axis==='x'? new V3(1,0,0) : new V3(0,0,1));
-    items.push({ kind, node, piv, axis, angle:spec.angle*(parent.matrixWorld.determinant()<0?-1:1) });
+    const up=parent.worldToLocal(hw.clone().add(new V3(0,1,0))).sub(piv.position);      // 1 m of body "up" in the leg's parent frame
+    items.push({ kind, node, piv, axis, angle:spec.angle*(parent.matrixWorld.determinant()<0?-1:1),
+      base:piv.position.clone(), up, zj:-hw.x, nose:spec.axis==='z' });
   };
   for(const spec of (g.legs||[])){
     let node=m.getObjectByName(spec.mesh); if(!node) continue;
@@ -358,8 +461,19 @@ function setupGear(m, g){
   const skip=new Set([...items.map(i=>i.node), ...carvedFrom, ...hide, ...closed]);
   const full=new THREE.Box3().setFromObject(m), body=new THREE.Box3();
   m.traverse(o=>{ if(!o.isMesh) return; for(let a=o;a;a=a.parent) if(skip.has(a)) return; body.expandByObject(o); });
-  const G={ items, hide, closed, t:1, target:1, drop:Math.max(0, body.min.y-full.min.y) };
+  const mains=items.filter(i=>i.kind==='leg'&&!i.nose);
+  const G={ items, hide, closed, t:1, target:1, drop:Math.max(0, body.min.y-full.min.y),
+            zm:mains.length?mains.reduce((a,i)=>a+i.zj,0)/mains.length:0 };     // main-gear line (jet-local z), the pitch pivot on the ground
+  const nose=items.find(i=>i.kind==='leg'&&i.nose); G.wb=nose?Math.max(3,Math.abs(nose.zj-G.zm)):4.5;   // wheelbase for steering
   applyGear(G); return G;
+}
+// Oleo struts: the body heaves by h (m) and pitches by p (rad) about the main-gear line; each leg slides by the
+// opposite amount so the wheels stay planted on the ground while the struts compress / extend.
+function setStruts(G,h,p){
+  if(!G) return;
+  for(const it of G.items){ if(it.kind!=='leg') continue;
+    const d=clamp(h-Math.sin(p)*(it.zj-G.zm),-0.35,0.35);
+    it.piv.position.copy(it.base).addScaledVector(it.up,-d); }
 }
 function applyGear(G){
   // t: 1 = down & locked, 0 = stowed. Retracting: legs swing up first, then the doors close behind them.
@@ -380,7 +494,7 @@ const gearDown=()=>!PLANE||!PLANE.gear||PLANE.gear.t>0.98;
 function toggleGear(){
   if(MODE!=='flight') return;
   const G=PLANE&&PLANE.gear;
-  if(!G){ flash('This Typhoon model has no landing gear to retract',3); return; }
+  if(!G) return;
   if(G.target===1){
     if(P.onGround){ flash('Gear can only come up once you are airborne',2.5); return; }
     G.target=0; flash('GEAR UP',1.6);
@@ -392,11 +506,13 @@ function buildJet(gltf, cfg){
   const holder=new THREE.Group(), m=gltf.scene;
   fit(m, cfg.fit);
   // everything below is set up in model space, before the jet is oriented into the world
-  const surf=[]; (cfg.surfaces||[]).forEach(s=>{ const h=hingeSurface(m,s); if(h) surf.push(h); });
+  const surf=[]; (cfg.surfaces||[]).forEach(s=>{ const h=s.cut?cutSurface(m,s):hingeSurface(m,s); if(h) surf.push(h); });
   const gear=setupGear(m, cfg.gear);
   const canopy=setupCanopy(m, cfg.canopy);
   const jetBox=new THREE.Box3().setFromObject(m);          // gear down: lowest point = wheels
   const ab=addAfterburner(m, cfg.exhaust);
+  const lights=addNavLights(m);
+  m.traverse(o=>{ if(o.isMesh&&!o.material.isShaderMaterial){ o.castShadow=true; o.receiveShadow=true; } });
   m.rotation.y=Math.PI/2;                                   // nose +X -> world -Z
   holder.add(m); holder.updateMatrixWorld(true);
   const bb=new THREE.Box3().setFromObject(holder); holder.position.y=-bb.min.y;  // wheels on the runway
@@ -404,7 +520,7 @@ function buildJet(gltf, cfg){
   // cockpit (from the closed canopy): sill height above the wheels, centre along the jet, half-width
   const cockpit=canopy?{ x:canopy.cx, sill:canopy.sill-jetBox.min.y, halfW:canopy.halfW }:{ x:0, sill:2.2, halfW:0.7 };
   if(canopy) setCanopy(canopy, canopy.open);
-  return { obj, holder, model:m, surf, ab, gear, canopy, cockpit, name:cfg.name };
+  return { obj, holder, model:m, surf, ab, gear, canopy, cockpit, lights, name:cfg.name, baseY:holder.position.y };
 }
 // the three hangar jets, by key
 const HJ={};
@@ -423,6 +539,34 @@ function flameCone(r,len,color){
   m.geometry.translate(0,len/2,0);    // wide base at the origin (the nozzle), apex up local +Y...
   m.rotation.z=Math.PI/2;             // ...rotated so the apex points aft (model -X)
   return m;
+}
+// ---- navigation lights, found on each model's real geometry: red left wingtip, green right wingtip,
+// white tail light, red anti-collision beacon on the fin top, white double-flash strobes on the wingtips ----
+let glowTex=null;
+function getGlow(){ if(glowTex) return glowTex; const c=document.createElement('canvas'); c.width=c.height=64; const g=c.getContext('2d');
+  const gr=g.createRadialGradient(32,32,0,32,32,32); gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(0.18,'rgba(255,255,255,.9)'); gr.addColorStop(0.45,'rgba(255,255,255,.25)'); gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=gr; g.fillRect(0,0,64,64); return glowTex=new THREE.CanvasTexture(c); }
+function addNavLights(m){
+  m.updateMatrixWorld(true);
+  const S=m.scale.x, v=new V3(); let L=null, R=null, T=null;
+  m.traverse(o=>{ if(!o.isMesh||o.material.isShaderMaterial) return; const p=o.geometry.attributes.position;
+    for(let i=0;i<p.count;i++){ v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld);
+      if(!L||v.z<L.z) L=v.clone(); if(!R||v.z>R.z) R=v.clone(); if(!T||v.y>T.y) T=v.clone(); } });
+  if(!L) return null;
+  const mk=(pos,color,size)=>{ const sp=new THREE.Sprite(new THREE.SpriteMaterial({ map:getGlow(), color, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, fog:false }));
+    sp.position.copy(pos).divideScalar(S); sp.userData.size=size/S; sp.scale.setScalar(0); m.add(sp); return sp; };
+  const out=0.12;
+  return {
+    red:mk(L.clone().add(new V3(0,0,-out)),0xff2a1a,0.9), green:mk(R.clone().add(new V3(0,0,out)),0x2aff5a,0.9),
+    tail:mk(T.clone().add(new V3(-0.15,-0.1,0)),0xffffff,0.6), beacon:mk(T.clone().add(new V3(0.3,0.12,0)),0xff3020,1.4),
+    strobeL:mk(L.clone().add(new V3(-0.3,0,-out)),0xffffff,2.6), strobeR:mk(R.clone().add(new V3(-0.3,0,out)),0xffffff,2.6) };
+}
+function navLightsFX(J,on,t){
+  const N=J&&J.lights; if(!N) return;
+  const set=(sp,k)=>sp.scale.setScalar(k*sp.userData.size);
+  const ph=t%1.3, strobe=(ph<0.05||(ph>0.16&&ph<0.21))?1:0, beacon=(t%1.0)<0.14?1:0;
+  set(N.red,on?1:0); set(N.green,on?1:0); set(N.tail,on?1:0);
+  set(N.beacon,on?beacon:0); set(N.strobeL,on?strobe:0); set(N.strobeR,on?strobe:0);
 }
 function addAfterburner(m, ex){
   if(!ex) return null;
@@ -501,7 +645,7 @@ function pickStart(key){
 const SURFTEST=(location.search.match(/[?&]st=([pry])/)||[])[1]||null;
 function updateSurfaces(){
   for(const k in HJ){ const J=HJ[k];
-    if(J===PLANE&&MODE==='flight') setSurfaces(J, ctrl.pitch, ctrl.roll, ctrl.yaw);
+    if(J===PLANE&&MODE==='flight') setSurfaces(J, ctrl.pitch, ctrl.roll, rudderIn());
     else if(SURFTEST) setSurfaces(J, SURFTEST==='p'?1:0, SURFTEST==='r'?1:0, SURFTEST==='y'?1:0);
     else setSurfaces(J,0,0,0); }
 }
@@ -514,6 +658,8 @@ function setSurfaces(J,p,r,y){
     if(c.use==='stab') a=-(0.32*p + c.side*0.18*r);   // all-moving tail, ~±25° max
     else if(c.use==='flap') a=-(c.side*0.30*r) - 0.06*p;
     else if(c.use==='rudder') a=0.42*y;
+    else if(c.use==='canard') a=0.30*p;                        // foreplane leading edge up for nose-up
+    else if(c.use==='elevon') a=-(0.26*p + c.side*0.24*r);     // delta trailing-edge surfaces: pitch + roll
     s.piv.quaternion.setFromAxisAngle(s.axis, a*s.flip);
   }
 }
@@ -602,7 +748,7 @@ const closeCanopy=done=>animCanopy(PLANE&&PLANE.canopy?PLANE.canopy.closed:0, do
 // menu camera: all three hangars from the taxi line, or a close look at one jet's cockpit
 function menuCam(key){
   const J=key&&HJ[key];
-  if(!J){ camera.position.set(88,31,-200); camera.up.set(0,1,0); camera.lookAt(160,23,-200); return; }
+  if(!J){ camera.position.set(70,36,-200); camera.up.set(0,1,0); camera.lookAt(160,22,-200); return; }
   const c=J.cockpit, ck=cockpitWorld(J); camera.position.copy(parkPt(J,-10,3.2,-c.x+8)); camera.up.set(0,1,0); camera.lookAt(ck.x, ck.y-0.6, ck.z);
 }
 // Boarding ladder (one per jet): top end (model origin, 4.04 m) hooks over the cockpit sill on the jet's LEFT side;
@@ -619,6 +765,7 @@ function positionLadder(J){
 }
 function placeHangars(gltf){
   for(const k of JET_ORDER){ const o=gltf.scene.clone(true); o.scale.setScalar(TUNE.hangarScale); o.rotation.y=TUNE.hangarRotY;
+    o.traverse(c=>{ if(c.isMesh){ c.castShadow=true; c.receiveShadow=true; } });
     const g=new THREE.Group(); g.add(o); groundObj(o); g.position.set(SPOTS[k].x,RWTOP-0.02,SPOTS[k].z); g.rotation.y=PARK_YAW; scene.add(g); }
 }
 function placeLadders(gltf){
@@ -644,7 +791,7 @@ function syncPlane(){ if(PLANE){ PLANE.obj.position.copy(P.pos); PLANE.obj.quate
 function placeOnGround(pos,yaw){
   P.pos.copy(pos); P.vel.set(0,0,0); P.thr=0; P.spd=0; P.brk=0; P.onGround=true; P.quat.setFromAxisAngle(_Y,yaw);
   ctrl.pitch=ctrl.roll=ctrl.yaw=0; ramp.p=ramp.r=0;
-  if(PLANE&&PLANE.gear){ PLANE.gear.t=PLANE.gear.target=1; applyGear(PLANE.gear); } syncPlane();
+  if(PLANE&&PLANE.gear){ PLANE.gear.t=PLANE.gear.target=1; applyGear(PLANE.gear); } resetSuspension(PLANE); syncPlane();
 }
 const resetToHangar=()=>{ if(PLANE) placeOnGround(PLANE.park.pos,PLANE.park.yaw); };
 function resetToRunway(){ placeOnGround(RW_START,0); }        // R: lined up on the Runway 36 threshold
@@ -676,9 +823,17 @@ function flight(dt){
   P.aoa=aoa;
   if(P.onGround){
     _ee.setFromQuaternion(P.quat,'YXZ'); let yaw=_ee.y, pitch=_ee.x;
-    yaw-=(ctrl.yaw+ctrl.roll*0.6)*0.42*clamp(speed/15,0,1)*Math.max(0.25,1-speed/120)*dt;  // nosewheel steering
-    const target=(ctrl.pitch>0.1&&speed>62)?ctrl.pitch*0.22:0;                              // rotate on takeoff
-    pitch+=(target-pitch)*Math.min(1,dt*1.8);
+    // nosewheel steering as a real wheel: turn rate = v·tan(steer angle)/wheelbase. The steer-angle limit
+    // shrinks with speed (≈32° at walking pace, a few degrees on the takeoff roll), so slow = tight, fast = wide.
+    // With the nose wheel in the air (rotating) it can't steer at all.
+    const G=PLANE&&PLANE.gear, wb=G&&G.wb?G.wb:4.5;
+    const dMax=(0.53/(1+(speed/9)*(speed/9))+0.03)*(pitch>0.012?0:1);
+    yaw-=speed*Math.tan(clamp(ctrl.yaw+ctrl.roll,-1,1)*dMax)/wb*dt;
+    // rotation: the stabilator only gets authority near Vr, and the nose comes up at a few °/s — not instantly.
+    // After touchdown the nose lowers gently onto its wheel.
+    const target=(ctrl.pitch>0.1&&speed>58)?ctrl.pitch*0.22:0, upRate=0.16*clamp((speed-58)/22,0,1);
+    pitch = target>pitch ? Math.min(target,pitch+upRate*dt) : Math.max(target,pitch-0.075*dt);
+    if(pitch>0.24&&speed>20) flash('TAIL STRIKE — ease off S',0.6);
     P.quat.setFromEuler(_ee.set(Math.max(0,pitch),yaw,0,'YXZ'));
   } else {
     const auth=clamp(speed/90,0.12,1);
@@ -715,8 +870,9 @@ function flight(dt){
   P.g=L/(M_*G0);
   if(P.onGround){
     _tt.set(_f.x,0,_f.z).normalize();
-    let gs=P.vel.dot(_tt); const br=wheelBrake?9:(onPavement(P.pos.x,P.pos.z)?0.5:2.5);   // wheel brakes; grass drags
+    let gs=P.vel.dot(_tt); const gs0=SUS.gsPrev; const br=wheelBrake?9:(onPavement(P.pos.x,P.pos.z)?0.5:2.5);   // wheel brakes; grass drags
     gs=gs>0?Math.max(0,gs-br*dt):Math.min(0,gs+br*dt);
+    SUS.ax+=((gs-gs0)/Math.max(dt,1e-3)-SUS.ax)*Math.min(1,dt*6); SUS.gsPrev=gs;      // longitudinal accel: brakes dive, thrust squats
     const vy=Math.max(0,P.vel.y); P.vel.copy(_tt).multiplyScalar(gs); P.vel.y=vy;
   } else { const side=P.vel.dot(_r); P.vel.addScaledVector(_r,-side*Math.min(1,dt*1.2)); }   // kill sideslip
   P.pos.addScaledVector(P.vel,dt); P.spd=P.vel.length();
@@ -744,10 +900,42 @@ function flight(dt){
     if(why){ crash(why[0],why[1]); return; }
     P.pos.y=gnd; P.onGround=true; if(P.vel.y<0)P.vel.y=0;
     P.quat.setFromEuler(_ee.set(clamp(_ee.x,0,0.3),_ee.y,0,'YXZ'));
+    SUS.hv-=Math.min(sink,9)*0.6; SUS.pv-=Math.min(sink,9)*0.012;          // the sink rate goes into the oleo struts, not a dead stop
+    SUS.gsPrev=P.vel.dot(_tt.set(_f.x,0,_f.z).normalize()); SUS.ax=0;
     flash(sink<3?'Smooth landing! Hold B to brake':'Touchdown — hold B to brake',2.5);
   }
-  syncPlane();
+  syncPlane(); updateSuspension(dt);
 }
+// ---- oleo-strut suspension (visual + feel): the body heaves (h, m) and pitches (p, rad) on spring-dampers.
+// Static sag on the ground, struts extend as lift unloads them, braking dives the nose and thrust squats it,
+// touchdown sink compresses them and they rebound; the wheels stay planted (the legs slide, see setStruts).
+const SUS={ h:0, hv:0, p:0, pv:0, ax:0, gsPrev:0 };
+function resetSuspension(J){ SUS.h=J?-0.05:0; SUS.hv=SUS.p=SUS.pv=SUS.ax=SUS.gsPrev=0; if(J) applySuspension(J); }
+function updateSuspension(dt){
+  const J=PLANE; if(!J) return;
+  const G=J.gear, gt=G?G.t:1;
+  let hT, pT;
+  if(P.onGround&&gt>0.98){
+    const unload=clamp(P.g,0,1);
+    hT=-0.05+0.17*unload;                                            // -5 cm sag at rest .. +12 cm fully extended at liftoff
+    pT=clamp(SUS.ax*0.0035,-0.04,0.03)*(1-unload);                    // 9 m/s² braking ≈ 1.8° nose-down
+    if(P.spd>1){ const k=onPavement(P.pos.x,P.pos.z)?1:4; SUS.hv+=(Math.random()-0.5)*P.spd*0.005*k; SUS.pv+=(Math.random()-0.5)*P.spd*0.0007*k; }   // runway joints / grass
+  } else { hT=0.12*gt; pT=0; }                                       // airborne: struts hang fully extended
+  const wH=11, zH=0.3, wP=8, zP=0.38;
+  const n=Math.max(1,Math.ceil(dt/0.008)), h=dt/n;
+  for(let i=0;i<n;i++){ SUS.hv+=(-(wH*wH)*(SUS.h-hT)-2*zH*wH*SUS.hv)*h; SUS.h+=SUS.hv*h; SUS.pv+=(-(wP*wP)*(SUS.p-pT)-2*zP*wP*SUS.pv)*h; SUS.p+=SUS.pv*h; }
+  SUS.h=clamp(SUS.h,-0.3,0.18); SUS.p=clamp(SUS.p,-0.06,0.06);
+  applySuspension(J);
+}
+const _sq=new V3();
+function applySuspension(J){
+  const H=J.holder, zm=J.gear?J.gear.zm:0;
+  H.rotation.set(SUS.p,0,0);
+  _sq.set(0,-J.baseY,zm); const piv=_sq.clone(); _sq.applyEuler(H.rotation);          // pitch about the main-wheel contact point
+  H.position.set(0,J.baseY+SUS.h,0).add(piv).sub(_sq);
+  setStruts(J.gear, SUS.h, SUS.p);
+}
+const rudderIn=()=>P.onGround?clamp(ctrl.yaw+ctrl.roll,-1,1):ctrl.yaw;   // on the ground the rudder follows the nosewheel steering
 
 // ---------- on-foot walkaround ----------
 const FP={ pos:new V3(), yaw:0, pitch:-0.05, eye:1.7, base:7.5, run:14 };
@@ -851,7 +1039,8 @@ function lockPtr(){ const c=$('c'); try{ const p=c.requestPointerLock&&c.request
 function board(J){
   if(!J) return;
   const who=NET.claims.get(J.key); if(who){ flash(who+' is already flying the '+J.name,2.5); return; }
-  PLANE=J; currentJet=J.key;
+  if(PLANE&&PLANE!==J){ resetSuspension(null); applySuspension(PLANE); }    // the jet you left settles back to neutral
+  PLANE=J; currentJet=J.key; attachTaxiLight(J);
   MODE='boarding'; $('prompt').hidden=true; $('footkeys').hidden=true; if(document.exitPointerLock) document.exitPointerLock();
   resetToHangar(); initAudio(); P.rpm=0; engineOn=true;          // engine start: RPM winds up to idle while the canopy closes
   closeCanopy(()=>{ MODE='flight'; $('hud').hidden=false; CAM.mode=0; CAM.off=null;
@@ -935,7 +1124,7 @@ function netSend(){
   const pl={ id:NET.id, n:myName, m };
   if(m==='f'||m==='b'){ const J=PLANE; pl.k=J.key; pl.p=[r2(P.pos.x),r2(P.pos.y),r2(P.pos.z)]; pl.v=[r2(P.vel.x),r2(P.vel.y),r2(P.vel.z)];
     pl.q=[r4(P.quat.x),r4(P.quat.y),r4(P.quat.z),r4(P.quat.w)]; pl.g=J.gear?r2(J.gear.t):1; pl.c=J.canopy?r2(J.canopy.a):0;
-    pl.r=r2(P.rpm); pl.t=r2(P.thr); pl.s=[r2(ctrl.pitch),r2(ctrl.roll),r2(ctrl.yaw)]; }
+    pl.r=r2(P.rpm); pl.t=r2(P.thr); pl.s=[r2(ctrl.pitch),r2(ctrl.roll),r2(rudderIn())]; }
   else if(m==='g'){ pl.p=[r2(FP.pos.x),r2(FP.pos.y),r2(FP.pos.z)]; pl.y=r2(FP.yaw); }
   try{ const p=NET.ch.send({ type:'broadcast', event:'st', payload:pl }); if(p&&p.catch) p.catch(()=>{}); }catch(e){}
 }
@@ -1009,7 +1198,7 @@ function updateNet(dt){
       if(jetOn){ J.obj.position.copy(r.shown); J.obj.quaternion.copy(r.sq);
         if(J.gear&&Math.abs(J.gear.t-r.g)>0.005){ J.gear.t=J.gear.target=r.g; applyGear(J.gear); }
         if(J.canopy) setCanopy(J.canopy,r.c);
-        setSurfaces(J,r.s[0],r.s[1],r.s[2]); flameFX(J,r.rpm,r.thr,r.m==='f',false); } }
+        setSurfaces(J,r.s[0],r.s[1],r.s[2]); flameFX(J,r.rpm,r.thr,r.m==='f',false); navLightsFX(J,true,now/1000); } }
     if(r.tag){ r.tag.visible=r.av.visible||!!jetOn; r.tag.position.copy(r.shown); r.tag.position.y+=r.av.visible?2.4:5.5; }
   }
   // a jet someone else is flying leaves its hangar; mine stays visible while I'm in it
@@ -1026,7 +1215,7 @@ function frame(t){
   const dt=Math.min((t-last)/1000,0.05); last=t;
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateCam(dt); hud(); }
-  updateNet(dt); updateGear(dt); updateSurfaces(); updateAfterburner(); updateAudio(); updateBoom(dt);
+  updateNet(dt); updateGear(dt); updateSurfaces(); updateAfterburner(); updateLights(t/1000); updateShadow(); updateAudio(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   renderer.render(scene,camera);
 }
@@ -1037,8 +1226,8 @@ function setLoad(pct,txt){ const b=$('barf'); if(b)b.style.width=pct+'%'; if(txt
 async function boot(){
   try{
     buildTerrain(); buildAirfield(); setLoad(25,'Loading the hangar…');
-    const hangar=await loadGLB('models/fly/hangar.glb'); placeHangars(hangar); setLoad(45,'Rolling out the Typhoon, Rafale and JF-17…');
-    let n=0; await Promise.all(JET_ORDER.map(k=>loadGLB(JETS[k].file).then(g=>{ placeJet(g,k); setLoad(45+(++n)*10); })));
+    const hangar=await loadGLB('models/fly/hangar.glb'); placeHangars(hangar); setLoad(40,'Rolling out the Typhoon, Rafale, JF-17 and F-16…');
+    let n=0; await Promise.all(JET_ORDER.map(k=>loadGLB(JETS[k].file).then(g=>{ placeJet(g,k); setLoad(40+(++n)*9); })));
     setLoad(78,'Loading the boarding ladders…');
     const ladder=await loadGLB('models/fly/ladder.glb'); placeLadders(ladder); setLoad(90,'Dressing the scene…');
     menuCam();
