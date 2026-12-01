@@ -71,7 +71,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v62</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v63</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -363,7 +363,7 @@ const JETS={
                    doors:[ {mesh:'Object029_JF-17_0', axis:'x', angle:-1.5}, {mesh:'Object030_JF-17_0', axis:'x', angle:-1.5},   // doors swing shut
                            {mesh:'Object031_JF-17_0', axis:'x', angle: 1.5}, {mesh:'Object032_JF-17_0', axis:'x', angle: 1.5} ] } },
   f16:    { name:'F-16 Fighting Falcon', file:'models/fly/f16.glb',    fit:15.06,
-            canopy:{ nodes:['F-16-canopy_1'], frameFrom:['Object_4'], closed:0, open:0.7, rim:0.055 },    // rear-hinged bubble canopy, black frame round the glass
+            canopy:{ nodes:['F-16-canopy_1'], frameFrom:['Object_4'], closed:0, open:0.7, rim:0.018 },    // rear-hinged bubble canopy, black frame round the glass
             eye:[58.6,9.1],                                                                            // just ahead of the reclined seat's headrest
             paint:{ match:/airframe/i, metal:0.2, rough:0.55, tint:[1.5,1.5,1.53] },                     // painted light gull grey, not bare metal
             seat:{ src:'Object_8', use:'seat', hinge:[56,6.0,0], axis:[1,0,0],                         // ejection seat back + headrest, shrunk in cockpit view
@@ -382,7 +382,8 @@ const JETS={
                       { k:'adi', c:[64.355,4.767, 0.033], n:[-0.906,0.423,0], w:0.6, h:0.6 },     // attitude ball
                       { k:'hsi', c:[63.9,4.067, 0.067], n:[-0.754,0.656,0], w:0.6, h:0.6 },       // heading
                       { k:'rwr', c:[65.485,7.067,-1.367], n:[-0.974,0.225,0], w:0.62, h:0.62 },   // threat scope
-                      { k:'ded', c:[64.123,7.55, 1.80], n:[-0.974,0.225,0], w:0.84, h:0.3 } ] }, // data entry display
+                      { k:'ded', c:[64.123,7.55, 1.80], n:[-0.974,0.225,0], w:0.84, h:0.3 },     // data entry display
+                      { k:'icp', c:[63.25,7.45,0], n:[-1,0,0], w:1.47, h:1.12 } ] },               // up-front controls keypad
             exhaust:{ x:-43.4, y:0, z:[0], r:4.3 },
             surfaces:[ ...hsurf('stab',-46,-19.5, 10.3,29, -5.5,1.5, -31,-2.5),                      // all-moving stabilators (separate parts in the mesh)
                        ...hsurf('flap',-11.5,-4.5, 10.6,33, -1.5,2, -4.5,0.35),                    // flaperons
@@ -611,7 +612,7 @@ function addCanopyRim(m, cc){
         for(;;){ const nx=(adj.get(cur)||[]).find(q=>q!==prev&&!seen.has(q)); if(nx===undefined) break; prev=cur; cur=nx; loop.push(cur); seen.add(cur); }
         if(loop.length<6) continue;
         const curve=new THREE.CatmullRomCurve3(loop.map(i=>pts[i]), true, 'centripetal');
-        const tube=new THREE.Mesh(new THREE.TubeGeometry(curve, loop.length*6, r, 6, true), mat);
+        const tube=new THREE.Mesh(new THREE.TubeGeometry(curve, loop.length*6, r, 4, true), mat);   // 4 sides: a slim rail, not a hose
         tube.castShadow=true; tube.name='canopy-rim'; o.add(tube); }
     }); }
 }
@@ -626,7 +627,7 @@ function setupCockpit(J, ck){
       polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2, toneMapped:false });
     const pl=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat); pl.renderOrder=blend?6:2; return { cv, g:cv.getContext('2d'), tex, pl }; };
   const out={ items:[], hud:null, t:0 };
-  for(const it of ck.items){ const n=new V3(it.n[0],it.n[1],it.n[2]).normalize(), r=it.k==='ded'?[256,96]:it.k==='fcr'||it.k==='hsd'?[256,240]:[160,160];
+  for(const it of ck.items){ const n=new V3(it.n[0],it.n[1],it.n[2]).normalize(), r=it.k==='ded'?[256,96]:it.k==='icp'?[512,390]:it.k==='fcr'||it.k==='hsd'?[256,240]:[160,160];
     const o=mk(it.w,it.h,r[0],r[1],false); o.k=it.k; o.pl.position.set(it.c[0],it.c[1],it.c[2]).addScaledVector(n,0.025);
     // square to the panel: face along its normal, "up" = the panel's own up direction (no twist)
     const yv=new V3(0,1,0).addScaledVector(n,-n.y).normalize(), xv=new V3().crossVectors(yv,n);
@@ -652,7 +653,9 @@ function drawCockpit(J, force){
   if(!live){ st.pitch=st.roll=0; st.kt=0; st.ft=RWTOP*3.281; st.hdg=270; }
   const bt=K.boot?(now-K.boot)/1000:99;          // seconds since avionics power-up (negative = not powered yet)
   if(live&&bt<6) drawHUD(K,st,bt>5.2&&(bt>5.6||Math.random()>0.5)); else drawHUD(K,st,live);   // HUD flickers on last
-  for(const o of K.items){ const g=o.g, W=o.cv.width, Hh=o.cv.height; g.save(); g.clearRect(0,0,W,Hh);
+  for(const o of K.items){ const g=o.g, W=o.cv.width, Hh=o.cv.height;
+    if(o.k==='icp'){ const lit=J===PLANE&&engineOn&&bt>0; if(o.lit!==lit){ o.lit=lit; drawICP(g,W,Hh,lit); o.tex.needsUpdate=true; } continue; }   // static: redraw only on power change
+    g.save(); g.clearRect(0,0,W,Hh);
     if(live&&bt<5&&(o.k==='fcr'||o.k==='hsd'||o.k==='ded'||o.k==='rwr')) drawBoot(g,W,Hh,bt,o.k);
     else ({fcr:drawFCR,hsd:drawHSD,asi:drawASI,alt:drawALT,adi:drawADI,hsi:drawHSI,rwr:drawRWR,ded:drawDED})[o.k](g,W,Hh,st,live);
     g.restore(); o.tex.needsUpdate=true; }
@@ -672,6 +675,27 @@ function drawBoot(g,W,H,bt,k){
   txt(g,Math.round(p*100)+'%',cx,cy+R+60,12,'center',GRN2);
   const L=k==='fcr'?['MMC  INIT','MUX BUS 1553  OK','RADAR XMTR  STBY','FCR BIT  PASS']:['INS ALIGN','GPS  ACQ','DTC LOAD  OK','HSD BIT  PASS'];
   L.forEach((l,i)=>{ if(p>(i+0.5)/4.5) txt(g,l,14,24+i*15,11,'left',GRN2); });
+}
+// up-front controls (ICP): crisp keypad over the model's blurry texture; labels backlit green when powered
+function drawICP(g,W,H,lit){
+  const L=lit?'#7dffa8':'#c9cfd3', sub=lit?'rgba(125,255,168,.75)':'#9aa2a8';
+  g.fillStyle='#1d2023'; g.fillRect(0,0,W,H); g.strokeStyle='#3a3f44'; g.lineWidth=6; g.strokeRect(3,3,W-6,H-6);
+  const key=(x,y,w,h,a,b,round)=>{ g.fillStyle='#2c3135'; g.strokeStyle='#4a5157'; g.lineWidth=2;
+    g.beginPath(); if(round) g.arc(x+w/2,y+h/2,w/2,0,Math.PI*2); else g.rect(x,y,w,h); g.fill(); g.stroke();
+    g.fillStyle='rgba(255,255,255,.07)'; if(!round) g.fillRect(x+2,y+2,w-4,5);
+    if(b){ txt(g,a,x+w/2,y+h*0.33,11,'center',sub); txt(g,b,x+w/2,y+h*0.68,19,'center',L); } else txt(g,a,x+w/2,y+h/2,round?11:13,'center',L); };
+  ['COM1','COM2','IFF','LIST','A-A','A-G'].forEach((l,i)=>key(52+i*70,14,46,46,l,null,true));          // radio / master-mode buttons
+  for(const x of [10,W-36]){ g.fillStyle='#2a2e32'; g.fillRect(x,80,26,H-120); g.strokeStyle='#596168'; g.lineWidth=2;   // ribbed thumbwheels
+    for(let y=86;y<H-44;y+=8){ g.beginPath(); g.moveTo(x+3,y); g.lineTo(x+23,y); g.stroke(); } }
+  txt(g,'SYM',42,92,11,'left',sub); txt(g,'BRT',42,H-92,11,'left',sub); txt(g,'DEPR',W-42,92,11,'right',sub); txt(g,'CONT',W-42,H-92,11,'right',sub);
+  const K=[['T-ILS','1'],['ALOW','2'],['','3'],['STPT','4'],['CRUS','5'],['TIME','6'],['MARK','7'],['FIX','8'],['A-CAL','9'],['M-SEL','0']];
+  K.forEach((k,i)=>{ const c=i<9?i%3:1, r=i<9?Math.floor(i/3):3; key(118+c*66,78+r*66,54,54,k[0]||k[1],k[0]?k[1]:null,false); });
+  key(330,78,64,54,'RCL',null,false); key(330,144,64,54,'ENTR',null,false);
+  key(78,276,30,54,'▲',null,false); key(78,334,30,40,'▼',null,false);                                     // up/down rocker
+  g.fillStyle='#c4c9cc'; g.fillRect(352,236,8,26); g.beginPath(); g.arc(356,236,7,0,Math.PI*2); g.fill();   // DRIFT C/O toggle
+  txt(g,'DRIFT C/O',356,282,11,'center',sub); txt(g,'NORM',356,300,10,'center',sub);
+  key(418,210,40,40,'WX',null,true);
+  txt(g,'RTN',236,H-18,11,'center',sub); txt(g,'SEQ',300,H-18,11,'center',sub); txt(g,'WARN RESET',W/2+120,H-18,10,'center',sub);
 }
 function txt(g,s,x,y,sz,al,col){ g.font='bold '+sz+'px "Courier New", monospace'; g.textAlign=al||'center'; g.textBaseline='middle'; g.fillStyle=col||GRN; g.fillText(s,x,y); }
 function drawHUD(K,s,live){
@@ -820,12 +844,13 @@ function addAfterburner(m, ex){
     const outer=flameCone(ex.r*1.0, ex.r*10, 0xff7a22), core=flameCone(ex.r*0.55, ex.r*6.5, 0xaad4ff);
     grp.add(outer); grp.add(core); list.push({ outer, core });
   }
-  const light=new THREE.PointLight(0xff7a2a,0,ex.r*60); light.position.set(ex.x-ex.r*3, ex.y, 0); m.add(light);
+  const light=new THREE.PointLight(0xff7a2a,0,9,1.5); light.position.set(ex.x-ex.r*3, ex.y, 0); m.add(light);   // reach in metres: lights the tail/ground, not the cockpit
   return { list, light };
 }
 function updateAfterburner(){
   for(const k in HJ){ const J=HJ[k], mine=J===PLANE&&MODE==='flight';
-    flameFX(J, mine?P.rpm:0, mine?P.thr:0, mine||!!SURFTEST, !!SURFTEST); }
+    flameFX(J, mine?P.rpm:0, mine?P.thr:0, mine||!!SURFTEST, !!SURFTEST);
+    if(mine&&CAM.mode===1&&J.ab) J.ab.light.intensity=0; }                         // no engine glow inside the cockpit
 }
 // ---- high-G condensation: a vapor sheet over the wings/strakes and vortex trails off the wingtips ----
 // The wing outline is measured from each model's own vertices (leading / trailing edge at several span stations).
