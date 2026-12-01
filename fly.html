@@ -69,7 +69,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v38</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v39</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -901,7 +901,7 @@ function flight(dt){
     if(why){ crash(why[0],why[1]); return; }
     P.pos.y=gnd; P.onGround=true; if(P.vel.y<0)P.vel.y=0;
     P.quat.setFromEuler(_ee.set(clamp(_ee.x,0,0.3),_ee.y,0,'YXZ'));
-    SUS.hv-=Math.min(sink,9)*0.6; SUS.pv-=Math.min(sink,9)*0.012;          // the sink rate goes into the oleo struts, not a dead stop
+    SUS.hv-=Math.min(sink,9)*1.15; SUS.pv-=Math.min(sink,9)*0.014; SUS.td=performance.now();          // the sink rate goes into the oleo struts, not a dead stop
     SUS.gsPrev=P.vel.dot(_tt.set(_f.x,0,_f.z).normalize()); SUS.ax=0;
     flash(sink<3?'Smooth landing! Hold B to brake':'Touchdown — hold B to brake',2.5);
   }
@@ -917,12 +917,12 @@ function updateSuspension(dt){
   const G=J.gear, gt=G?G.t:1;
   let hT, pT;
   if(P.onGround&&gt>0.98){
-    const unload=clamp(P.g,0,1);
+    const unload=clamp(P.g,0,1)*smoothT(0,700,performance.now()-(SUS.td||0));   // right after touchdown the struts take the weight
     hT=-0.05+0.17*unload;                                            // -5 cm sag at rest .. +12 cm fully extended at liftoff
     pT=clamp(SUS.ax*0.0035,-0.04,0.03)*(1-unload);                    // 9 m/s² braking ≈ 1.8° nose-down
     if(P.spd>1){ const k=onPavement(P.pos.x,P.pos.z)?1:4; SUS.hv+=(Math.random()-0.5)*P.spd*0.005*k; SUS.pv+=(Math.random()-0.5)*P.spd*0.0007*k; }   // runway joints / grass
   } else { hT=0.12*gt; pT=0; }                                       // airborne: struts hang fully extended
-  const wH=11, zH=0.3, wP=8, zP=0.38;
+  const wH=9, zH=0.28, wP=8, zP=0.38;
   const n=Math.max(1,Math.ceil(dt/0.008)), h=dt/n;
   for(let i=0;i<n;i++){ SUS.hv+=(-(wH*wH)*(SUS.h-hT)-2*zH*wH*SUS.hv)*h; SUS.h+=SUS.hv*h; SUS.pv+=(-(wP*wP)*(SUS.p-pT)-2*zP*wP*SUS.pv)*h; SUS.p+=SUS.pv*h; }
   SUS.h=clamp(SUS.h,-0.3,0.18); SUS.p=clamp(SUS.p,-0.06,0.06);
@@ -997,7 +997,7 @@ function updateCam(dt){
   if(CAM.mode===0){
     // smooth the camera's OFFSET from the jet (not its world position) so it never falls behind at speed
     // locked to the jet's own frame: rolls and turns WITH the jet, never re-levels mid-manoeuvre
-    camera.position.copy(P.pos).addScaledVector(f,-23).addScaledVector(u,6); camera.up.copy(u);
+    camera.position.copy(P.pos).addScaledVector(f,-23).addScaledVector(u,6+SUS.h*0.45); camera.up.copy(u);   // a little of the strut bounce reaches the camera
     camera.lookAt(P.pos.clone().addScaledVector(f,22).addScaledVector(u,1.2)); }
   else { camera.position.copy(P.pos).addScaledVector(f,3).addScaledVector(u,1.4); camera.up.copy(u); camera.lookAt(P.pos.clone().addScaledVector(f,200)); }
 }
