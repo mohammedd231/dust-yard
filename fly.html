@@ -71,7 +71,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v57</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v58</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -786,13 +786,13 @@ void main(){ float u=vUv.x, v=vUv.y;
   float fine=n(vec2(u*5.0-t*19.0, v*110.0+lay*3.1));
   float puff=n(vec2(u*3.0-t*6.0+lay, v*6.0));
   float body=smoothstep(0.06,0.22,u)*(1.0-smoothstep(0.5,1.0,u));            // forms just behind the leading edge, frays out past the trailing edge
-  float span=smoothstep(0.0,0.12,v)*(1.0-smoothstep(0.3,1.0,v));              // thickest at the root
-  float dens=body*span*(0.45+0.55*streak)*(0.7+0.3*fine)*(0.75+0.25*puff);
+  float span=smoothstep(0.0,0.1,v)*(1.0-smoothstep(0.5,1.0,v));              // thickest at the root
+  float dens=body*span*(0.62+0.38*streak)*(0.78+0.22*fine)*(0.8+0.2*puff);
   float layF=1.0-lay/5.0;
   float flick=0.88+0.12*sin(t*27.0+lay*1.7+v*9.0);
-  float a=k*flick*layF*smoothstep(0.1,0.5,dens);
+  float a=k*flick*layF*smoothstep(0.04,0.4,dens);
   vec3 col=mix(vec3(0.86,0.89,0.94),vec3(1.0),smoothstep(0.2,0.7,dens));
-  gl_FragColor=vec4(col,a*0.62); }`;
+  gl_FragColor=vec4(col,a*0.85); }`;
 function addVapor(m){
   m.updateMatrixWorld(true);
   const S=m.scale.x, v=new V3(), P3=[];
