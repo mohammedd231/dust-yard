@@ -80,7 +80,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v80</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v81</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -124,6 +124,7 @@
   </div>
   <button class="jetbtn" id="armbtn" aria-pressed="false" type="button">Armed jet · 2× AIM-9 + 2× 2,000 lb JDAM</button>
   <button id="go">Walk out to the hangars</button>
+  <button id="missionbtn" type="button">Mission: Escort the airliner</button>
   <div id="netmenu"></div>
   <div class="keys">
     <div><b>On foot</b> WASD walk · mouse look · E to board</div>
@@ -132,6 +133,7 @@
     <div><b>G</b> gear · <b>B</b> brakes / speed brake · <b>P</b> drag chute · <b>R</b> runway</div>
     <div><b>T</b> lock the jet ahead · <b>Space</b> fire AIM-9 (armed jet)</div>
     <div><b>TGP</b> button: targeting pod · <b>arrows</b> move the X · <b>T</b> lock the ground point · <b>Space</b> drop JDAM</div>
+    <div><b>Mission</b>: you fly the F-16 behind the airliner, escorted by two Typhoons · <b>Enter</b> sends them breaking left/right</div>
     <div><b>C</b> cockpit / chase · <b>Mouse drag</b> look around · <b>Wheel</b> zoom · <b>V</b> look forward</div>
   </div>
 </div>
@@ -478,6 +480,8 @@ const JETS={
                        ...hsurf('flap',-11.5,-4.5, 10.6,33, -1.5,2, -4.5,0.35),                    // flaperons
                        rudder(-36.8,11.6,-44.6,30.4) ],
             gear:gear3(28,'F-16-landingOnLight_7','F-16-landingOff_5') },
+  // mission-only: a non-interactive widebody flown by script, never boarded or placed in a hangar
+  boeing: { name:'Boeing 787-9', file:'models/fly/boeing787.glb', fit:62.8 },
 };
 JETS.typhoon.chutes=2; JETS.rafale.chutes=2; JETS.jf17.chutes=1; JETS.f16.chutes=1;   // twin-engine jets stream two chutes side by side
 // Convert a model-space direction into a node's parent frame. The FBX-based models nest every
@@ -641,7 +645,7 @@ function buildJet(gltf, cfg){
   const chuteAt=new THREE.Object3D(); m.add(chuteAt);                               // drag-chute housing: tail cone, just above the nozzle(s)
   if(cfg.exhaust) chuteAt.position.set(cfg.exhaust.x+cfg.exhaust.r*0.3, cfg.exhaust.y+cfg.exhaust.r*1.25, 0);
   m.traverse(o=>{ if(o.isMesh&&!o.material.isShaderMaterial){ o.castShadow=true; o.receiveShadow=true; } });
-  m.rotation.y=Math.PI/2;                                   // nose +X -> world -Z
+  m.rotation.y=cfg.rotY!==undefined?cfg.rotY:Math.PI/2;      // nose +X -> world -Z (override with cfg.rotY for models with a different native heading)
   holder.add(m); holder.updateMatrixWorld(true);
   const bb=new THREE.Box3().setFromObject(holder); holder.position.y=-bb.min.y;  // wheels on the runway
   const obj=new THREE.Group(); obj.add(holder); scene.add(obj);
@@ -1570,7 +1574,7 @@ function updateBoom(dt){
 }
 function crash(title,why){
   if(MODE!=='flight') return;
-  MODE='crashed'; engineOn=false; P.rpm=0; removeChutes(PLANE); if(TGP.on) tgpToggle(false); explode(P.pos.clone()); netBoom(P.pos); if(PLANE) PLANE.obj.visible=false; $('hud').hidden=true; $('msg').textContent='';
+  MODE='crashed'; engineOn=false; P.rpm=0; removeChutes(PLANE); if(TGP.on) tgpToggle(false); explode(P.pos.clone()); netBoom(P.pos); if(PLANE) PLANE.obj.visible=false; $('hud').hidden=true; $('msg').textContent=''; clearMission();
   setTimeout(()=>{ if(MODE!=='crashed') return; $('crashTitle').textContent=title; $('crashWhy').textContent=why; $('crash').hidden=false; },1700);
 }
 function afterCrash(toRunway){
@@ -1580,6 +1584,71 @@ function afterCrash(toRunway){
   else { resetToHangar(); if(PLANE.canopy) setCanopy(PLANE.canopy,PLANE.canopy.open); engineOn=false; P.rpm=0; MODE='ground'; footInit(PLANE); $('footkeys').hidden=false; }
 }
 $('btnRunway').addEventListener('click',()=>afterCrash(true)); $('btnHangar').addEventListener('click',()=>afterCrash(false));
+
+// ---------- mission: escort the airliner ----------
+// You fly the F-16 in a box formation behind a Boeing 787, with a Typhoon on each side. The airliner and the
+// two Typhoons hold a dead-straight course at a fixed speed (script, not physics) until you press Enter, at
+// which point the right-hand Typhoon breaks hard right and the left-hand one breaks hard left — you're the
+// only one who can speed up, slow down or manoeuvre the whole time.
+const MISSION={ active:false, broke:false, boeing:null, esc:[] };
+function clearMission(){
+  if(MISSION.boeing){ scene.remove(MISSION.boeing.obj); MISSION.boeing=null; }
+  for(const e of MISSION.esc) scene.remove(e.J.obj);
+  MISSION.esc=[]; MISSION.active=false; MISSION.broke=false;
+}
+async function startMission(){
+  clearMission();
+  $('menu').hidden=true; $('load').hidden=true;
+  flash('Forming up…',2);
+  const alt=914.4, spd=190, z0=-1200, x0=0;                 // 3,000 ft, ~685 km/h, well clear of the airfield
+  const fwd0=new V3(0,0,-1), right0=new V3(1,0,0), q0=new Q();   // level, heading north
+  const boeingPos=new V3(x0,alt,z0);
+  try{
+    const [gB,gT1,gT2]=await Promise.all([ loadGLB(JETS.boeing.file), loadGLB(JETS.typhoon.file), loadGLB(JETS.typhoon.file) ]);
+    const B=buildJet(gB,JETS.boeing); B.obj.position.copy(boeingPos); B.obj.quaternion.copy(q0); B.vel=fwd0.clone().multiplyScalar(spd);
+    MISSION.boeing=B;
+    const mkEscort=(g,side)=>{ const J=buildJet(g,JETS.typhoon); J.key='typhoon';
+      if(J.gear){ J.gear.t=J.gear.target=0; applyGear(J.gear); }
+      mountStores(J); J.armed=true; applyStores(J);
+      const pos=boeingPos.clone().addScaledVector(right0,side*55);
+      J.obj.position.copy(pos); J.obj.quaternion.copy(q0);
+      return { J, side, yaw:0, roll:0, pos, vel:fwd0.clone().multiplyScalar(spd) }; };
+    MISSION.esc=[ mkEscort(gT1,1), mkEscort(gT2,-1) ];        // side 1 = right wing, -1 = left wing
+    // you: F-16, in trail behind the formation
+    const J=HJ.f16; PLANE=J; currentJet='f16';
+    const myPos=boeingPos.clone().addScaledVector(fwd0,-180);
+    P.pos.copy(myPos); P.vel.copy(fwd0).multiplyScalar(spd); P.quat.copy(q0); P.onGround=false; P.thr=0.55; P.rpm=0.6; P.brk=0;
+    ctrl.pitch=ctrl.roll=ctrl.yaw=0; ramp.p=ramp.r=0;
+    if(J.gear){ J.gear.t=J.gear.target=0; applyGear(J.gear); }
+    if(J.canopy) setCanopy(J.canopy, J.canopy.closed);
+    rearm(J); J.armed=true; applyStores(J); CMB.lock=null;
+    attachTaxiLight(J); J.velRef=P.vel; engineOn=true;
+    resetSuspension(J); syncPlane();
+    MODE='flight'; $('hud').hidden=false; $('prompt').hidden=true; $('footkeys').hidden=true;
+    CAM.mode=0; resetLook();
+    MISSION.active=true; MISSION.broke=false;
+    flash('Escort mission: hold formation behind the airliner — Shift/Z for speed, A/D/W/S to fly · Enter sends the Typhoons breaking',5);
+  }catch(e){ showErr(e.message||String(e)); flash('Could not load the mission aircraft',3); $('menu').hidden=false; }
+}
+const _mEu=new THREE.Euler();
+function updateMission(dt){
+  if(!MISSION.active) return;
+  const B=MISSION.boeing; if(B) B.obj.position.addScaledVector(B.vel,dt);
+  for(const e of MISSION.esc){
+    if(MISSION.broke){
+      const rate=0.28, maxBank=1.05;                          // ~16°/s turn rate, ~60° bank
+      e.yaw+=(-e.side)*rate*dt;                                 // right wing (side 1) banks/turns right, left wing the opposite way
+      e.roll+=(((-e.side)*maxBank)-e.roll)*Math.min(1,dt*1.5);
+      const spd0=e.vel.length();
+      _mEu.set(0,e.yaw,e.roll,'YXZ');
+      e.vel.set(0,0,-1).applyEuler(_mEu).multiplyScalar(spd0);
+      e.J.obj.quaternion.setFromEuler(_mEu);
+    }
+    e.pos.addScaledVector(e.vel,dt); e.J.obj.position.copy(e.pos);
+  }
+}
+addEventListener('keydown',e=>{ if(e.code==='Enter'&&MISSION.active&&!MISSION.broke){ MISSION.broke=true; flash('Escorts breaking — right jet banking right, left jet banking left',3); } });
+$('missionbtn').addEventListener('click', startMission);
 function _noop(){
 }
 $('c').addEventListener('click',()=>{ if(MODE==='ground'&&!document.pointerLockElement) lockPtr(); });
@@ -2228,7 +2297,7 @@ function frame(t){
   requestAnimationFrame(frame);
   const dt=Math.min((t-last)/1000,0.05); last=t;
   if(MODE==='ground') nearJet=footUpdate(dt);
-  else if(MODE==='flight'){ flight(dt); updateCam(dt); hud(); }
+  else if(MODE==='flight'){ flight(dt); updateMission(dt); updateCam(dt); hud(); }
   else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
   updateNet(dt); updateDrone(dt); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(); updateLights(t/1000); updateShadow(); updateAudio(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
