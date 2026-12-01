@@ -71,7 +71,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v53</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v54</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -538,6 +538,7 @@ function buildJet(gltf, cfg){
   const jetBox=new THREE.Box3().setFromObject(m);          // gear down: lowest point = wheels
   const ab=addAfterburner(m, cfg.exhaust);
   const lights=addNavLights(m);
+  const vapor=addVapor(m);
   const chuteAt=new THREE.Object3D(); m.add(chuteAt);                               // drag-chute housing: tail cone, just above the nozzle(s)
   if(cfg.exhaust) chuteAt.position.set(cfg.exhaust.x+cfg.exhaust.r*0.3, cfg.exhaust.y+cfg.exhaust.r*1.25, 0);
   m.traverse(o=>{ if(o.isMesh&&!o.material.isShaderMaterial){ o.castShadow=true; o.receiveShadow=true; } });
@@ -559,7 +560,7 @@ function buildJet(gltf, cfg){
     else if(!o.material.transparent) o.material.side=THREE.DoubleSide; });
   if(canopy) setCanopy(canopy, canopy.open);
   return { obj, holder, model:m, surf, ab, gear, canopy, cockpit, lights, name:cfg.name, baseY:holder.position.y,
-           chuteAt, chuteN:cfg.chutes||1, chutes:[], velRef:null, eye, seat, ckHide, glass };
+           chuteAt, chuteN:cfg.chutes||1, chutes:[], velRef:null, eye, seat, ckHide, glass, vapor, vk:0, trails:null };
 }
 // the three hangar jets, by key
 const HJ={};
@@ -772,6 +773,82 @@ function addAfterburner(m, ex){
 function updateAfterburner(){
   for(const k in HJ){ const J=HJ[k], mine=J===PLANE&&MODE==='flight';
     flameFX(J, mine?P.rpm:0, mine?P.thr:0, mine||!!SURFTEST, !!SURFTEST); }
+}
+// ---- high-G condensation: a vapor sheet over the wings/strakes and vortex trails off the wingtips ----
+// The wing outline is measured from each model's own vertices (leading / trailing edge at several span stations).
+const VAPOR_VS='varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }';
+const VAPOR_FS=`uniform float t; uniform float k; uniform float lay; varying vec2 vUv;
+float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1.0,0.0)),f.x),mix(h(i+vec2(0.0,1.0)),h(i+vec2(1.0,1.0)),f.x),f.y); }
+void main(){ float u=vUv.x, v=vUv.y;
+  float edge=smoothstep(0.0,0.2,u)*(1.0-smoothstep(0.45,1.0,u))*smoothstep(0.0,0.15,v)*(1.0-smoothstep(0.8,1.0,v));
+  float s=n(vec2(u*4.0-t*7.0+lay*3.1, v*9.0))*0.55+n(vec2(u*10.0-t*13.0, v*24.0+lay*5.0))*0.3+n(vec2(u*22.0-t*21.0, v*50.0))*0.15;
+  float a=edge*smoothstep(0.38-0.25*k,0.85,s+0.2*k)*k;
+  gl_FragColor=vec4(0.95,0.97,1.0,a*(lay>0.5?0.45:0.8)); }`;
+function addVapor(m){
+  m.updateMatrixWorld(true);
+  const S=m.scale.x, v=new V3(), P3=[];
+  m.traverse(o=>{ if(!o.isMesh||o.material.isShaderMaterial||o.material.transparent) return; const p=o.geometry.attributes.position, st=Math.max(1,Math.floor(p.count/25000));
+    for(let i=0;i<p.count;i+=st){ v.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld); P3.push(v.x,v.y,v.z); } });
+  let tipZ=0, tipY=0; for(let i=0;i<P3.length;i+=3) if(P3[i+2]>tipZ){ tipZ=P3[i+2]; tipY=P3[i+1]; }
+  if(tipZ<1) return null;
+  const st=[];
+  for(let f=0.22; f<=0.93; f+=0.07){ const z=f*tipZ, b=0.045*tipZ; let le=-1e9, te=1e9, n=0, ys=0;
+    for(let i=0;i<P3.length;i+=3){ const y=P3[i+1]; if(Math.abs(P3[i+2]-z)>b||y<tipY-0.3||y>tipY+0.55) continue; le=Math.max(le,P3[i]); te=Math.min(te,P3[i]); ys+=y; n++; }
+    if(n>4&&le-te>0.4) st.push({ z, le, te, y:ys/n }); }
+  if(st.length<3) return null;
+  const mats=[], grp=new THREE.Group(); m.add(grp);
+  for(const lay of [0,1]) for(const side of [1,-1]){
+    const pos=[], uv=[], idx=[], U=[0,0.35,0.7,1.0];
+    st.forEach((q,j)=>{ const c=q.le-q.te;
+      U.forEach(u=>{ const x=q.le-u*c*1.45, lift=(lay?0.3:0.1)+u*(lay?0.55:0.3);           // rises off the skin and streams past the trailing edge
+        pos.push(x/S,(q.y+lift)/S,side*q.z/S); uv.push(u,j/(st.length-1)); }); });
+    for(let j=0;j<st.length-1;j++) for(let i=0;i<U.length-1;i++){ const a=j*U.length+i, b=a+1, c=a+U.length, d=c+1; idx.push(a,c,b,b,c,d); }
+    const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2)); g.setIndex(idx);
+    const mat=new THREE.ShaderMaterial({ uniforms:{ t:{value:0}, k:{value:0}, lay:{value:lay} }, vertexShader:VAPOR_VS, fragmentShader:VAPOR_FS, transparent:true, depthWrite:false, side:THREE.DoubleSide });
+    const me=new THREE.Mesh(g,mat); me.renderOrder=4; me.visible=false; me.frustumCulled=false; grp.add(me); mats.push(mat);
+  }
+  return { grp, mats };
+}
+const vaporTarget=(g,alt,aoaDeg,spd)=>Math.min(1,(smoothT(4.0,7.5,g)+0.6*smoothT(13,22,aoaDeg)*smoothT(80,150,spd))*clamp(1.15-alt/7000,0.25,1));
+// wingtip vortex trails: world-space ribbons sampled every frame, fading with age
+const TR_N=56;
+function makeTrail(){ const pos=new Float32Array(TR_N*2*3), al=new Float32Array(TR_N*2), idx=[];
+  for(let i=0;i<TR_N-1;i++){ const a=i*2; idx.push(a,a+1,a+2,a+1,a+3,a+2); }
+  const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3)); g.setAttribute('a',new THREE.BufferAttribute(al,1)); g.setIndex(idx);
+  const mat=new THREE.ShaderMaterial({ vertexShader:'attribute float a; varying float vA; void main(){ vA=a; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader:'varying float vA; void main(){ gl_FragColor=vec4(0.96,0.98,1.0,vA); }', transparent:true, depthWrite:false, side:THREE.DoubleSide });
+  const me=new THREE.Mesh(g,mat); me.frustumCulled=false; me.renderOrder=4; scene.add(me);
+  return { me, pts:[], pos, al }; }
+const _tw=new V3(), _tr=new V3();
+function stepTrail(T, tip, right, k){
+  T.pts.unshift({ p:tip.clone(), r:right.clone(), k }); if(T.pts.length>TR_N) T.pts.length=TR_N;
+  const n=T.pts.length;
+  for(let i=0;i<TR_N;i++){ const q=T.pts[Math.min(i,n-1)], w=0.09+i*0.004, f=(1-i/TR_N);
+    T.pos.set([q.p.x-q.r.x*w,q.p.y-q.r.y*w,q.p.z-q.r.z*w, q.p.x+q.r.x*w,q.p.y+q.r.y*w,q.p.z+q.r.z*w], i*6);
+    const a=i<n?q.k*f*f*0.75:0; T.al[i*2]=a; T.al[i*2+1]=a; }
+  T.me.geometry.attributes.position.needsUpdate=true; T.me.geometry.attributes.a.needsUpdate=true;
+}
+function vaporFX(J, target, dt, t){
+  if(!J) return;
+  J.vk+= (target-J.vk)*Math.min(1,dt*(target>J.vk?5:2.2));
+  const k=J.vk<0.01?0:J.vk;
+  if(J.vapor){ J.vapor.grp.children.forEach(c=>c.visible=k>0); for(const mm of J.vapor.mats){ mm.uniforms.k.value=k; mm.uniforms.t.value=t; } }
+  // tip vortices start a bit earlier than the wing sheet
+  const kt=clamp(k*1.3,0,1);
+  if(J.lights&&(kt>0||J.trails)){
+    if(!J.trails) J.trails=[makeTrail(),makeTrail()];
+    _tr.set(1,0,0).applyQuaternion(J.obj.quaternion);
+    J.lights.red.getWorldPosition(_tw); stepTrail(J.trails[0],_tw,_tr,kt);
+    J.lights.green.getWorldPosition(_tw); stepTrail(J.trails[1],_tw,_tr,kt);
+    if(kt===0&&J.trails[0].pts.every(q=>q.k===0)){ J.trails.forEach(T=>{ scene.remove(T.me); T.me.geometry.dispose(); T.me.material.dispose(); }); J.trails=null; }
+  }
+}
+function updateVapor(dt){
+  const t=performance.now()/1000;
+  for(const k in HJ){ const J=HJ[k], mine=J===PLANE&&MODE==='flight'&&!P.onGround;
+    vaporFX(J, mine?vaporTarget(P.g,P.pos.y,P.aoa*57.3,P.spd):0, dt, t); }
+  for(const r of NET.remotes.values()) if(r.jet&&r.jet.obj.visible) vaporFX(r.jet, r.m==='f'?vaporTarget(r.gG||1,r.shown.y,0,r.vel.length()):0, dt, t);
 }
 function flameFX(J, rpm, thr, live, force){
   if(!J||!J.ab) return;
@@ -1476,7 +1553,7 @@ function netSend(){
   const pl={ id:NET.id, n:myName, m }; if(document.hidden) pl.h=1;
   if(m==='f'||m==='b'){ const J=PLANE; pl.k=J.key; pl.p=[r2(P.pos.x),r2(P.pos.y),r2(P.pos.z)]; pl.v=[r2(P.vel.x),r2(P.vel.y),r2(P.vel.z)];
     pl.q=[r4(P.quat.x),r4(P.quat.y),r4(P.quat.z),r4(P.quat.w)]; pl.g=J.gear?r2(J.gear.t):1; pl.c=J.canopy?r2(J.canopy.a):0;
-    pl.r=r2(P.rpm); pl.t=r2(P.thr); pl.s=[r2(ctrl.pitch),r2(ctrl.roll),r2(rudderIn())]; pl.pc=J.chutes&&J.chutes.length?1:0; }
+    pl.r=r2(P.rpm); pl.t=r2(P.thr); pl.s=[r2(ctrl.pitch),r2(ctrl.roll),r2(rudderIn())]; pl.pc=J.chutes&&J.chutes.length?1:0; pl.gl=r2(P.g); }
   else if(m==='g'){ pl.p=[r2(FP.pos.x),r2(FP.pos.y),r2(FP.pos.z)]; pl.y=r2(FP.yaw); }
   try{ const p=NET.ch.send({ type:'broadcast', event:'st', payload:pl }); if(p&&p.catch) p.catch(()=>{}); }catch(e){}
 }
@@ -1514,7 +1591,7 @@ function onRemoteState(p){
   if(Array.isArray(p.q)){ r.quat.set(num(p.q,0,0),num(p.q,1,0),num(p.q,2,0),num(p.q,3,1)); if(r.quat.lengthSq()<1e-6) r.quat.set(0,0,0,1); r.quat.normalize(); }
   r.yaw=isFinite(p.y)?+p.y:r.yaw; r.g=isFinite(p.g)?clamp(+p.g,0,1):1; r.c=isFinite(p.c)?+p.c:0; r.rpm=isFinite(p.r)?clamp(+p.r,0,1):0; r.thr=isFinite(p.t)?clamp(+p.t,0,1.2):0;
   r.s=[num(p.s,0,0),num(p.s,1,0),num(p.s,2,0)].map(v=>clamp(v,-1,1));
-  r.k=JETS[p.k]?p.k:null; r.pc=p.pc===1?1:0; r.away=p.h===1;
+  r.k=JETS[p.k]?p.k:null; r.pc=p.pc===1?1:0; r.away=p.h===1; r.gG=isFinite(p.gl)?clamp(+p.gl,-3,10):1;
   if((r.m==='f'||r.m==='b')&&r.k&&r.jetKey!==r.k&&r.loading!==r.k) loadRemoteJet(r,r.k);
 }
 function loadRemoteJet(r,key){
@@ -1600,7 +1677,7 @@ function frame(t){
   const dt=Math.min((t-last)/1000,0.05); last=t;
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateCam(dt); hud(); }
-  updateNet(dt); updateChutes(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(); updateLights(t/1000); updateShadow(); updateAudio(); updateBoom(dt);
+  updateNet(dt); updateChutes(dt); updateVapor(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(); updateLights(t/1000); updateShadow(); updateAudio(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   renderer.render(scene,camera);
 }
