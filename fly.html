@@ -80,7 +80,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v81</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v82</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -481,7 +481,7 @@ const JETS={
                        rudder(-36.8,11.6,-44.6,30.4) ],
             gear:gear3(28,'F-16-landingOnLight_7','F-16-landingOff_5') },
   // mission-only: a non-interactive widebody flown by script, never boarded or placed in a hangar
-  boeing: { name:'Boeing 787-9', file:'models/fly/boeing787.glb', fit:62.8 },
+  boeing: { name:'Boeing 787-9', file:'models/fly/boeing787.glb', fit:62.8, rotY:-Math.PI/2 },
 };
 JETS.typhoon.chutes=2; JETS.rafale.chutes=2; JETS.jf17.chutes=1; JETS.f16.chutes=1;   // twin-engine jets stream two chutes side by side
 // Convert a model-space direction into a node's parent frame. The FBX-based models nest every
@@ -1609,10 +1609,11 @@ async function startMission(){
     MISSION.boeing=B;
     const mkEscort=(g,side)=>{ const J=buildJet(g,JETS.typhoon); J.key='typhoon';
       if(J.gear){ J.gear.t=J.gear.target=0; applyGear(J.gear); }
+      if(J.canopy) setCanopy(J.canopy, J.canopy.closed);
       mountStores(J); J.armed=true; applyStores(J);
       const pos=boeingPos.clone().addScaledVector(right0,side*55);
       J.obj.position.copy(pos); J.obj.quaternion.copy(q0);
-      return { J, side, yaw:0, roll:0, pos, vel:fwd0.clone().multiplyScalar(spd) }; };
+      return { J, side, yaw:0, roll:0, pos, vel:fwd0.clone().multiplyScalar(spd), ph:Math.random()*10, t:0 }; };
     MISSION.esc=[ mkEscort(gT1,1), mkEscort(gT2,-1) ];        // side 1 = right wing, -1 = left wing
     // you: F-16, in trail behind the formation
     const J=HJ.f16; PLANE=J; currentJet='f16';
@@ -1630,11 +1631,13 @@ async function startMission(){
     flash('Escort mission: hold formation behind the airliner — Shift/Z for speed, A/D/W/S to fly · Enter sends the Typhoons breaking',5);
   }catch(e){ showErr(e.message||String(e)); flash('Could not load the mission aircraft',3); $('menu').hidden=false; }
 }
-const _mEu=new THREE.Euler();
+const _mEu=new THREE.Euler(), _mRight=new V3(1,0,0);
 function updateMission(dt){
   if(!MISSION.active) return;
-  const B=MISSION.boeing; if(B) B.obj.position.addScaledVector(B.vel,dt);
+  const now=performance.now()/1000;
+  const B=MISSION.boeing; if(B){ B.obj.position.addScaledVector(B.vel,dt); navLightsFX(B,true,now); }
   for(const e of MISSION.esc){
+    e.t+=dt;
     if(MISSION.broke){
       const rate=0.28, maxBank=1.05;                          // ~16°/s turn rate, ~60° bank
       e.yaw+=(-e.side)*rate*dt;                                 // right wing (side 1) banks/turns right, left wing the opposite way
@@ -1643,8 +1646,17 @@ function updateMission(dt){
       _mEu.set(0,e.yaw,e.roll,'YXZ');
       e.vel.set(0,0,-1).applyEuler(_mEu).multiplyScalar(spd0);
       e.J.obj.quaternion.setFromEuler(_mEu);
+      e.pos.addScaledVector(e.vel,dt); e.J.obj.position.copy(e.pos);
+    } else {
+      // held in formation, but not frozen: a slow bank wobble and a tiny lateral drift, like a real wingman
+      // riding the air — the true flight path (e.pos) stays clean, this is a cosmetic offset on top of it
+      const wob=Math.sin(e.t*0.9+e.ph)*0.035+Math.sin(e.t*2.3+e.ph*1.7)*0.012;
+      e.J.obj.quaternion.setFromEuler(_mEu.set(0,e.yaw,wob,'YXZ'));
+      e.pos.addScaledVector(e.vel,dt);
+      const drift=Math.sin(e.t*0.6+e.ph)*1.1;
+      e.J.obj.position.copy(e.pos).addScaledVector(_mRight,drift);
     }
-    e.pos.addScaledVector(e.vel,dt); e.J.obj.position.copy(e.pos);
+    flameFX(e.J,0.8,0.65,true,false); navLightsFX(e.J,true,now);
   }
 }
 addEventListener('keydown',e=>{ if(e.code==='Enter'&&MISSION.active&&!MISSION.broke){ MISSION.broke=true; flash('Escorts breaking — right jet banking right, left jet banking left',3); } });
