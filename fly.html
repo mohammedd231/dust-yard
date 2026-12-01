@@ -35,6 +35,8 @@
   .crashbtns button+button{ background:rgba(255,255,255,.12); color:#eaf2ff; }
   #net{ position:fixed; right:16px; top:14px; z-index:11; pointer-events:none; font:700 13px/1 'Rajdhani',sans-serif; letter-spacing:.08em; padding:7px 12px; border-radius:8px; background:rgba(8,16,24,.5); color:#9aa7b4; }
   #net.on{ color:#8ff0c0; }
+  #radar{ position:fixed; right:12px; top:44px; z-index:11; pointer-events:none; width:190px; height:190px; }
+  @media (max-width:640px){ #radar{ width:130px; height:130px; } }
   #nickrow{ display:flex; gap:8px; align-items:center; font-size:15px; }
   #nick{ pointer-events:auto; width:170px; padding:8px 11px; border-radius:9px; border:1px solid rgba(143,240,192,.4); background:rgba(8,16,24,.55); color:#eaf2ff; font:700 16px/1 'Rajdhani',sans-serif; }
   #netmenu{ font-size:14px; opacity:.75; min-height:1em; }
@@ -69,10 +71,11 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v39</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v40</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
+<canvas id="radar" width="190" height="190" hidden></canvas>
 
 <div id="hud" hidden>
   <div class="box" id="spd"><span class="big" id="spdv">0</span><div class="unit">KM/H</div></div>
@@ -111,7 +114,7 @@
     <div><b>On foot</b> WASD walk · mouse look · E to board</div>
     <div><b>Flying</b> W nose down · S nose up · A/D bank · Shift/Z throttle</div>
     <div><b>Taxi</b> a little Shift · steer A/D · follow the yellow line to the runway</div>
-    <div><b>G</b> gear · <b>B</b> brakes / speed brake · <b>C</b> camera · <b>R</b> runway</div>
+    <div><b>G</b> gear · <b>B</b> brakes / speed brake · <b>P</b> drag chute · <b>C</b> camera · <b>R</b> runway</div>
   </div>
 </div>
 
@@ -297,7 +300,7 @@ function buildClouds(){
 
 // ---------- GLB models ----------
 const loader=new THREE.GLTFLoader();
-const MODEL_V='37';   // bump when a model file changes so browsers don't keep a cached copy
+const MODEL_V='40';   // bump when a model file changes so browsers don't keep a cached copy
 function loadGLB(url){ url+=(url.includes('?')?'&':'?')+'v='+MODEL_V; return new Promise((res,rej)=>loader.load(url, g=>res(g), undefined, e=>rej(new Error('load '+url+': '+(e&&e.message||e))))); }
 function fit(obj,target){ const bb=new THREE.Box3().setFromObject(obj), sz=bb.getSize(new V3()); obj.scale.multiplyScalar(target/Math.max(sz.x,sz.y,sz.z)); }
 function groundObj(obj){ obj.updateMatrixWorld(true); const bb=new THREE.Box3().setFromObject(obj); obj.position.y-=bb.min.y; }
@@ -360,6 +363,7 @@ const JETS={
                        rudder(-36.8,11.6,-44.6,30.4) ],
             gear:gear3(28,'F-16-landingOnLight_7','F-16-landingOff_5') },
 };
+JETS.typhoon.chutes=2; JETS.rafale.chutes=2; JETS.jf17.chutes=1; JETS.f16.chutes=1;   // twin-engine jets stream two chutes side by side
 // Convert a model-space direction into a node's parent frame. The FBX-based models nest every
 // part under parents rotated 90° (Z-up -> Y-up), so "spanwise" in the parent frame is NOT its Z axis.
 function dirInParent(parent, at, dir){
@@ -513,6 +517,8 @@ function buildJet(gltf, cfg){
   const jetBox=new THREE.Box3().setFromObject(m);          // gear down: lowest point = wheels
   const ab=addAfterburner(m, cfg.exhaust);
   const lights=addNavLights(m);
+  const chuteAt=new THREE.Object3D(); m.add(chuteAt);                               // drag-chute housing: tail cone, just above the nozzle(s)
+  if(cfg.exhaust) chuteAt.position.set(cfg.exhaust.x+cfg.exhaust.r*0.3, cfg.exhaust.y+cfg.exhaust.r*1.25, 0);
   m.traverse(o=>{ if(o.isMesh&&!o.material.isShaderMaterial){ o.castShadow=true; o.receiveShadow=true; } });
   m.rotation.y=Math.PI/2;                                   // nose +X -> world -Z
   holder.add(m); holder.updateMatrixWorld(true);
@@ -521,7 +527,8 @@ function buildJet(gltf, cfg){
   // cockpit (from the closed canopy): sill height above the wheels, centre along the jet, half-width
   const cockpit=canopy?{ x:canopy.cx, sill:canopy.sill-jetBox.min.y, halfW:canopy.halfW }:{ x:0, sill:2.2, halfW:0.7 };
   if(canopy) setCanopy(canopy, canopy.open);
-  return { obj, holder, model:m, surf, ab, gear, canopy, cockpit, lights, name:cfg.name, baseY:holder.position.y };
+  return { obj, holder, model:m, surf, ab, gear, canopy, cockpit, lights, name:cfg.name, baseY:holder.position.y,
+           chuteAt, chuteN:cfg.chutes||1, chutes:[], velRef:null };
 }
 // the three hangar jets, by key
 const HJ={};
@@ -792,7 +799,7 @@ function syncPlane(){ if(PLANE){ PLANE.obj.position.copy(P.pos); PLANE.obj.quate
 function placeOnGround(pos,yaw){
   P.pos.copy(pos); P.vel.set(0,0,0); P.thr=0; P.spd=0; P.brk=0; P.onGround=true; P.quat.setFromAxisAngle(_Y,yaw);
   ctrl.pitch=ctrl.roll=ctrl.yaw=0; ramp.p=ramp.r=0;
-  if(PLANE&&PLANE.gear){ PLANE.gear.t=PLANE.gear.target=1; applyGear(PLANE.gear); } resetSuspension(PLANE); syncPlane();
+  if(PLANE&&PLANE.gear){ PLANE.gear.t=PLANE.gear.target=1; applyGear(PLANE.gear); } resetSuspension(PLANE); removeChutes(PLANE); CHS.used=false; CHS.tdAt=0; syncPlane();
 }
 const resetToHangar=()=>{ if(PLANE) placeOnGround(PLANE.park.pos,PLANE.park.yaw); };
 function resetToRunway(){ placeOnGround(RW_START,0); }        // R: lined up on the Runway 36 threshold
@@ -864,6 +871,7 @@ function flight(dt){
   const abF=P.rpm>0.85?clamp((P.thr-1)/0.2,0,1):0;                 // afterburner lights only near full RPM
   const T=(P.rpm<0.29?0:(0.025+0.975*core)*80000 + abF*56000)*altF;
   _aa.addScaledVector(_f,T/M_);
+  const Fch=chuteDrag(rho,speed); if(Fch) _aa.addScaledVector(_vh,-Fch/M_);        // drag chute(s)
   // ground effect: within a wingspan of the field with gear down, the air cushions the descent (from the Viper build)
   if(!P.onGround&&gearDown()&&onAirfield(P.pos.x,P.pos.z)){ const agl0=P.pos.y-surfaceY(P.pos.x,P.pos.z), sk=-P.vel.y;
     if(agl0<14&&sk>1.5) _aa.y+=(sk-1.5)*2.2*(1-agl0/14); }
@@ -902,10 +910,10 @@ function flight(dt){
     P.pos.y=gnd; P.onGround=true; if(P.vel.y<0)P.vel.y=0;
     P.quat.setFromEuler(_ee.set(clamp(_ee.x,0,0.3),_ee.y,0,'YXZ'));
     SUS.hv-=Math.min(sink,9)*1.15; SUS.pv-=Math.min(sink,9)*0.014; SUS.td=performance.now();          // the sink rate goes into the oleo struts, not a dead stop
-    SUS.gsPrev=P.vel.dot(_tt.set(_f.x,0,_f.z).normalize()); SUS.ax=0;
+    SUS.gsPrev=P.vel.dot(_tt.set(_f.x,0,_f.z).normalize()); SUS.ax=0; CHS.tdAt=performance.now();
     flash(sink<3?'Smooth landing! Hold B to brake':'Touchdown — hold B to brake',2.5);
   }
-  syncPlane(); updateSuspension(dt);
+  syncPlane(); updateSuspension(dt); chuteLogic();
 }
 // ---- oleo-strut suspension (visual + feel): the body heaves (h, m) and pitches (p, rad) on spring-dampers.
 // Static sag on the ground, struts extend as lift unloads them, braking dives the nose and thrust squats it,
@@ -1008,7 +1016,8 @@ function hud(){
   const hd=(Math.atan2(fwd().x,-fwd().z)*180/Math.PI+360)%360; $('hdgv').textContent=String(Math.round(hd)).padStart(3,'0');
   const tp=Math.round(P.thr*100), ab=P.thr>1&&P.rpm>0.85;
   $('thrv').textContent=(ab?'AB ':'')+tp+'% · RPM '+Math.round(P.rpm*100)+'%'; $('thrfill').style.width=Math.min(100,tp)+'%';
-  const bv=$('brkv'); if(P.brk>0.1){ bv.textContent=P.onGround?'WHEEL':'SPEED BRAKE'; bv.className='on'; } else { bv.textContent='OFF'; bv.className=''; }
+  const bv=$('brkv'), chOn=PLANE&&PLANE.chutes&&PLANE.chutes.length;
+  if(chOn||P.brk>0.1){ bv.textContent=(chOn?'CHUTE ':'')+(P.brk>0.1?(P.onGround?'WHEEL':'SPEED BRAKE'):''); bv.className='on'; } else { bv.textContent='OFF'; bv.className=''; }
   const agl=P.pos.y-surfaceY(P.pos.x,P.pos.z), sk=-P.vel.y;
   $('vsiv').style.color=(!P.onGround&&agl<60&&sk>12)?'#ff6b5f':(!P.onGround&&agl<60&&sk>8)?'#ffd23f':'';
   const G=PLANE&&PLANE.gear, gv=$('gearv');
@@ -1024,6 +1033,7 @@ addEventListener('keydown',e=>{ keys[e.code]=1;
   if(e.code==='KeyC'&&MODE==='flight') CAM.mode=(CAM.mode+1)%2;
   if(e.code==='KeyR'&&MODE==='flight') resetToRunway();
   if(e.code==='KeyG'&&!e.repeat) toggleGear();
+  if(e.code==='KeyP'&&!e.repeat) chuteKey();
   if(e.code==='KeyE'&&MODE==='ground'&&nearJet) board(nearJet);
 });
 addEventListener('keyup',e=>{ keys[e.code]=0; });
@@ -1041,7 +1051,7 @@ function board(J){
   if(!J) return;
   const who=NET.claims.get(J.key); if(who){ flash(who+' is already flying the '+J.name,2.5); return; }
   if(PLANE&&PLANE!==J){ resetSuspension(null); applySuspension(PLANE); }    // the jet you left settles back to neutral
-  PLANE=J; currentJet=J.key; attachTaxiLight(J);
+  PLANE=J; currentJet=J.key; attachTaxiLight(J); J.velRef=P.vel;
   MODE='boarding'; $('prompt').hidden=true; $('footkeys').hidden=true; if(document.exitPointerLock) document.exitPointerLock();
   resetToHangar(); initAudio(); P.rpm=0; engineOn=true;          // engine start: RPM winds up to idle while the canopy closes
   closeCanopy(()=>{ MODE='flight'; $('hud').hidden=false; CAM.mode=0; CAM.off=null;
@@ -1071,7 +1081,7 @@ function updateBoom(dt){
 }
 function crash(title,why){
   if(MODE!=='flight') return;
-  MODE='crashed'; engineOn=false; P.rpm=0; explode(P.pos.clone()); netBoom(P.pos); if(PLANE) PLANE.obj.visible=false; $('hud').hidden=true; $('msg').textContent='';
+  MODE='crashed'; engineOn=false; P.rpm=0; removeChutes(PLANE); explode(P.pos.clone()); netBoom(P.pos); if(PLANE) PLANE.obj.visible=false; $('hud').hidden=true; $('msg').textContent='';
   setTimeout(()=>{ if(MODE!=='crashed') return; $('crashTitle').textContent=title; $('crashWhy').textContent=why; $('crash').hidden=false; },1700);
 }
 function afterCrash(toRunway){
@@ -1090,16 +1100,134 @@ $('c').addEventListener('click',()=>{ if(MODE==='ground'&&!document.pointerLockE
   b.addEventListener('pointerdown',on); b.addEventListener('pointerup',off); b.addEventListener('pointerleave',off); b.addEventListener('pointercancel',off);
 });
 
+// ---------- drag chute(s) ----------
+// Deployed a couple of seconds after the mains touch down (or with P on the ground). Real sequence: the bag is
+// fired aft, the risers pay out, the canopy streams out as a long thin "candle", then inflates with an overshoot
+// and keeps breathing and swaying in the wake. Its drag (½ρv²·Cd·A) slows the jet. Below ~30 km/h, or if you
+// push the throttle up for a go-around, it is jettisoned: it detaches, collapses, falls onto the runway and is
+// gone a few seconds later. Twin-engine Typhoon / Rafale stream two chutes side by side, the F-16 / JF-17 one.
+// The model: suspension-line cone from y 0 (r 2.15) to the skirt at y 5.2, canopy dome up to y 10.6, Ø 12.3.
+const CH_RAW_D=12.3, CH_BASE_R=2.15, CH_CONF=4.0, CH_CD=0.58;
+let CHUTE_SRC=null, chuteLoading=null;
+const FREE_CHUTES=[];
+function loadChute(){
+  if(CHUTE_SRC||chuteLoading) return chuteLoading;
+  chuteLoading=loadGLB('models/fly/chute.glb').then(g=>{ g.scene.traverse(o=>{ if(o.isMesh){ o.castShadow=true; } }); CHUTE_SRC=g.scene; }).catch(()=>{ chuteLoading=null; });
+  return chuteLoading;
+}
+const easeOutBack=x=>{ const c1=1.9, c3=c1+1; return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2); };
+function makeChute(D, yawOff){
+  const s=D/CH_RAW_D, model=CHUTE_SRC.clone(true), g=new THREE.Group(); g.add(model); scene.add(g);
+  const pos=new Float32Array(9*2*3), geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  const lines=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({ color:0xdfe5ea })); lines.frustumCulled=false; scene.add(lines);
+  return { g, model, lines, pos, s, D, yawOff, t:0, free:false, eff:0, rad:0.07, ax:0.2, life:0,
+           sway:Math.random()*10, dir:new V3(0,0,1), conf:new V3(), vel:new V3(), anchor:new V3() };
+}
+function disposeChute(C){ scene.remove(C.g); scene.remove(C.lines); C.lines.geometry.dispose(); C.lines.material.dispose(); }
+const _cq=new Q(), _cu=new V3(0,1,0), _ca=new V3(), _cb=new V3(), _cr=new V3();
+// place canopy + lines from the confluence point C.conf along C.dir with the current radial/axial scale
+function poseChute(C, withRiser){
+  const ax=C.s*C.ax, rd=C.s*C.rad;
+  C.g.position.copy(C.conf).addScaledVector(C.dir, CH_CONF*ax);
+  C.g.quaternion.setFromUnitVectors(_cu, C.dir); C.model.scale.set(rd, ax, rd); C.g.updateMatrixWorld(true);
+  const P8=C.pos; let k=0;
+  const put=v=>{ P8[k++]=v.x; P8[k++]=v.y; P8[k++]=v.z; };
+  put(withRiser?C.anchor:C.conf); put(C.conf);                                   // riser: jet -> line confluence
+  for(let i=0;i<8;i++){ const a=i/8*Math.PI*2; put(C.conf); put(_ca.set(Math.cos(a)*CH_BASE_R,0,Math.sin(a)*CH_BASE_R).applyMatrix4(C.model.matrixWorld)); }
+  C.lines.geometry.attributes.position.needsUpdate=true;
+}
+function deployChutes(J){
+  if(!J||!CHUTE_SRC||(J.chutes&&J.chutes.length)) return false;
+  const n=J.chuteN||1, D=n===2?4.8:6.4;
+  J.chutes=[]; for(let i=0;i<n;i++) J.chutes.push(makeChute(D, n===2?(i?0.21:-0.21):0));
+  return true;
+}
+function releaseChutes(J, vel){
+  if(!J||!J.chutes) return;
+  for(const C of J.chutes){ C.free=true; C.life=0; C.vel.copy(vel||_ca.set(0,0,0)); FREE_CHUTES.push(C); }
+  J.chutes=[];
+}
+function removeChutes(J){ if(J&&J.chutes){ J.chutes.forEach(disposeChute); J.chutes=[]; } }
+// attached chute: phases by time since deploy; returns its drag efficiency (0..1)
+function stepChute(C, dt, J, vel, t){
+  C.t+=dt; const T=C.t;
+  J.chuteAt.getWorldPosition(C.anchor);
+  const spd=vel.length();
+  const ext=smoothT(0,0.7,T);                                                    // risers paying out
+  const infl=T<0.7?0:(T<1.55?Math.max(0,easeOutBack((T-0.7)/0.85)):1);           // inflation with overshoot
+  const breathe=T>1.55?1+0.035*Math.sin(T*6.1+C.sway)+0.02*Math.sin(T*13.3+C.sway*2):1;
+  C.rad=(0.06+0.94*infl)*breathe*(0.35+0.65*ext);
+  C.ax=(0.25+0.75*ext)*lerp(1.35,1,smoothT(0.7,1.4,T))*(T>1.55?1-0.02*Math.sin(T*6.1+C.sway):1);
+  // stream straight back in the relative wind, swaying in the wake, sagging as the airflow dies
+  if(spd>2) _cb.copy(vel).multiplyScalar(-1/spd); else { _cb.set(0,0,1).applyQuaternion(J.obj.quaternion); _cb.y=0; _cb.normalize(); }
+  const yaw=C.yawOff+0.05*Math.sin(T*1.7+C.sway)+0.03*Math.sin(T*3.9+C.sway*1.7);
+  const droop=0.04+0.5*clamp(1-spd/28,0,1)+0.03*Math.sin(T*2.3+C.sway);
+  _cb.applyAxisAngle(_Y,yaw); _cr.crossVectors(_cb,_Y).normalize(); _cb.applyAxisAngle(_cr,-droop);
+  C.dir.lerp(_cb,Math.min(1,dt*8)).normalize();
+  const riser=(4+C.D*1.25)*ext;
+  C.conf.copy(C.anchor).addScaledVector(C.dir,riser);
+  const gy=surfaceY(C.conf.x,C.conf.z)+0.25; if(C.conf.y<gy) C.conf.y=gy;           // can't dig into the runway
+  poseChute(C,true);
+  return C.eff=clamp(infl,0,1.08)*ext;
+}
+function stepFreeChute(C, dt){
+  C.life+=dt; const L=C.life;
+  C.vel.addScaledVector(C.vel, -Math.min(1, dt*(0.6+C.vel.length()*0.04)));       // its own drag stops it fast
+  C.vel.y-=G0*0.55*dt;
+  C.conf.addScaledVector(C.vel,dt);
+  const gy=surfaceY(C.conf.x,C.conf.z)+0.15;
+  if(C.conf.y<gy){ C.conf.y=gy; C.vel.multiplyScalar(Math.max(0,1-dt*3)); if(C.vel.y<0) C.vel.y=0; }
+  C.rad=lerp(C.rad,0.22,Math.min(1,dt*1.6)); C.ax=lerp(C.ax,1.05,Math.min(1,dt*1.2));   // deflates into a long crumple
+  _cb.copy(C.dir); _cb.y=Math.max(-0.05,_cb.y-dt*0.8); C.dir.lerp(_cb.normalize(),Math.min(1,dt*2)).normalize();
+  const fade=1-smoothT(6.5,7.5,L); C.rad*=fade>0.999?1:Math.max(0.01,fade); C.ax*=fade>0.999?1:Math.max(0.01,fade);
+  poseChute(C,false);
+  return L<7.5;
+}
+function updateChutes(dt){
+  const t=performance.now()/1000;
+  const jets=[PLANE]; for(const r of NET.remotes.values()) if(r.jet) jets.push(r.jet);
+  for(const J of jets){ if(!J||!J.chutes||!J.chutes.length) continue;
+    if(!J.obj.visible){ removeChutes(J); continue; }
+    for(const C of J.chutes) stepChute(C, dt, J, J.velRef||_ca.set(0,0,0), t); }
+  for(let i=FREE_CHUTES.length-1;i>=0;i--) if(!stepFreeChute(FREE_CHUTES[i],dt)){ disposeChute(FREE_CHUTES[i]); FREE_CHUTES.splice(i,1); }
+}
+// my jet: drag on the airframe, auto-deploy after touchdown, jettison when slow or going around
+const CHS={ used:false, tdAt:0 };
+function chuteDrag(rho,speed){
+  const J=PLANE; if(!J||!J.chutes||!J.chutes.length) return 0;
+  let f=0; for(const C of J.chutes) f+=0.5*rho*speed*speed*CH_CD*Math.PI*(C.D/2)*(C.D/2)*C.eff;
+  return f;
+}
+function chuteLogic(){
+  const J=PLANE; if(!J) return;
+  const on=J.chutes&&J.chutes.length;
+  if(!P.onGround){ if(on){ releaseChutes(J,P.vel); } CHS.used=false; CHS.tdAt=0; return; }
+  if(!on&&!CHS.used&&CHS.tdAt&&gearDown()&&P.spd>28&&P.thr<0.6&&performance.now()-CHS.tdAt>1800){
+    if(deployChutes(J)){ CHS.used=true; flash('DRAG CHUTE',1.6); } }
+  if(on&&P.thr>0.85){ releaseChutes(J,P.vel); flash('Go-around — chute jettisoned',2); }
+  else if(on&&P.spd<8.5){ releaseChutes(J,P.vel); flash('Chute jettisoned',1.4); }
+}
+function chuteKey(){
+  const J=PLANE; if(MODE!=='flight'||!J) return;
+  if(J.chutes&&J.chutes.length){ releaseChutes(J,P.vel); flash('Chute jettisoned',1.4); return; }
+  if(!P.onGround){ flash('The drag chute is for the landing roll — deploy it on the runway',2.2); return; }
+  if(CHS.used){ flash('Chute already used on this landing',1.8); return; }
+  if(P.spd<12){ flash('Too slow for the drag chute',1.4); return; }
+  if(!CHUTE_SRC){ loadChute(); flash('Chute not packed yet…',1.4); return; }
+  if(deployChutes(J)){ CHS.used=true; flash('DRAG CHUTE',1.6); }
+}
+
 // ---------- online: one shared airbase (Supabase Realtime broadcast + presence, same backend as Drift) ----------
 // Each client broadcasts its state ~10x/s. A jet someone is flying is "claimed": everyone else's parked
 // copy of it disappears from its hangar (and can't be boarded) and the pilot's live jet is drawn instead.
 const SB_URL='https://vuykcfntjnddiponkvnl.supabase.co', SB_KEY='sb_publishable_N_rEQjCq1_PBIs66-kCukw_sq_Tq0uG';
-const NET={ sb:null, ch:null, id:Math.random().toString(36).slice(2,10), live:false, remotes:new Map(), claims:new Map(), sendT:0 };
+const NET={ sb:null, ch:null, id:Math.random().toString(36).slice(2,10), live:false, remotes:new Map(), claims:new Map(), lastSend:0 };
 const cleanName=v=>(String(v||'').replace(/[^\p{L}\p{N} _.\-]/gu,'').trim().slice(0,16))||'Pilot';
 let myName=(()=>{ try{ const v=localStorage.getItem('dustyard.name'); if(v) return cleanName(JSON.parse(v)); }catch(e){} return 'Pilot-'+Math.floor(Math.random()*900+100); })();
 function saveName(){ const i=$('nick'); if(i){ myName=cleanName(i.value); i.value=myName; } try{ localStorage.setItem('dustyard.name',JSON.stringify(myName)); }catch(e){} netTrack(); }
 function netStatus(){
-  const n=NET.remotes.size+1, el=$('net'); if(!el) return;
+  let n=NET.remotes.size+1; try{ if(NET.ch&&NET.live) n=Math.max(n,Object.keys(NET.ch.presenceState()).length); }catch(e){}   // everyone connected, even if quiet
+  const el=$('net'); if(!el) return;
   el.textContent=NET.live?('ONLINE · '+n+(n===1?' pilot':' pilots')):(NET.sb?'connecting…':'offline');
   el.className=NET.live?'on':'';
   const ms=$('netmenu'); if(ms) ms.textContent=NET.live?(n===1?'You are the only pilot on the airbase right now — share the link to fly together.':'Online: '+[myName+' (you)',...[...NET.remotes.values()].map(r=>r.n)].join(', ')):'';
@@ -1115,17 +1243,17 @@ function netInit(){
     explode(new V3(+p.p[0]||0,+p.p[1]||0,+p.p[2]||0)); const r=NET.remotes.get(p.id); if(r){ r.m='x'; flash(r.n+' crashed',2.5); } });
   ch.on('presence',{ event:'leave' },ev=>{ if(ev&&ev.key) dropRemote(ev.key); });
   ch.on('presence',{ event:'sync' },netStatus);
-  ch.subscribe(st=>{ if(st==='SUBSCRIBED'){ NET.live=true; netTrack(); NET.sendT=0; } else if(st==='CHANNEL_ERROR'||st==='TIMED_OUT'||st==='CLOSED') NET.live=false; netStatus(); });
+  ch.subscribe(st=>{ if(st==='SUBSCRIBED'){ NET.live=true; netTrack(); NET.lastSend=0; } else if(st==='CHANNEL_ERROR'||st==='TIMED_OUT'||st==='CLOSED') NET.live=false; netStatus(); });
   netStatus();
 }
 const r2=v=>Math.round(v*100)/100, r4=v=>Math.round(v*1e4)/1e4;
 function netSend(){
   if(!NET.ch||!NET.live) return;
   const m=MODE==='flight'?'f':MODE==='boarding'?'b':MODE==='ground'?'g':MODE==='crashed'?'x':'o';
-  const pl={ id:NET.id, n:myName, m };
+  const pl={ id:NET.id, n:myName, m }; if(document.hidden) pl.h=1;
   if(m==='f'||m==='b'){ const J=PLANE; pl.k=J.key; pl.p=[r2(P.pos.x),r2(P.pos.y),r2(P.pos.z)]; pl.v=[r2(P.vel.x),r2(P.vel.y),r2(P.vel.z)];
     pl.q=[r4(P.quat.x),r4(P.quat.y),r4(P.quat.z),r4(P.quat.w)]; pl.g=J.gear?r2(J.gear.t):1; pl.c=J.canopy?r2(J.canopy.a):0;
-    pl.r=r2(P.rpm); pl.t=r2(P.thr); pl.s=[r2(ctrl.pitch),r2(ctrl.roll),r2(rudderIn())]; }
+    pl.r=r2(P.rpm); pl.t=r2(P.thr); pl.s=[r2(ctrl.pitch),r2(ctrl.roll),r2(rudderIn())]; pl.pc=J.chutes&&J.chutes.length?1:0; }
   else if(m==='g'){ pl.p=[r2(FP.pos.x),r2(FP.pos.y),r2(FP.pos.z)]; pl.y=r2(FP.yaw); }
   try{ const p=NET.ch.send({ type:'broadcast', event:'st', payload:pl }); if(p&&p.catch) p.catch(()=>{}); }catch(e){}
 }
@@ -1163,7 +1291,7 @@ function onRemoteState(p){
   if(Array.isArray(p.q)){ r.quat.set(num(p.q,0,0),num(p.q,1,0),num(p.q,2,0),num(p.q,3,1)); if(r.quat.lengthSq()<1e-6) r.quat.set(0,0,0,1); r.quat.normalize(); }
   r.yaw=isFinite(p.y)?+p.y:r.yaw; r.g=isFinite(p.g)?clamp(+p.g,0,1):1; r.c=isFinite(p.c)?+p.c:0; r.rpm=isFinite(p.r)?clamp(+p.r,0,1):0; r.thr=isFinite(p.t)?clamp(+p.t,0,1.2):0;
   r.s=[num(p.s,0,0),num(p.s,1,0),num(p.s,2,0)].map(v=>clamp(v,-1,1));
-  r.k=JETS[p.k]?p.k:null;
+  r.k=JETS[p.k]?p.k:null; r.pc=p.pc===1?1:0; r.away=p.h===1;
   if((r.m==='f'||r.m==='b')&&r.k&&r.jetKey!==r.k&&r.loading!==r.k) loadRemoteJet(r,r.k);
 }
 function loadRemoteJet(r,key){
@@ -1171,12 +1299,13 @@ function loadRemoteJet(r,key){
   loadGLB(JETS[key].file).then(g=>{
     if(!NET.remotes.has(r.id)||r.loading!==key) return;
     if(r.jet) scene.remove(r.jet.obj);
-    const J=buildJet(g,JETS[key]); J.key=key; r.jet=J; r.jetKey=key; r.loading=null; r.fresh=true; J.obj.visible=false;
+    if(r.jet) removeChutes(r.jet);
+    const J=buildJet(g,JETS[key]); J.key=key; J.velRef=r.vel; r.jet=J; r.jetKey=key; r.loading=null; r.fresh=true; J.obj.visible=false;
   }).catch(()=>{ r.loading=null; });
 }
 function dropRemote(id){
   const r=NET.remotes.get(id); if(!r) return;
-  scene.remove(r.av); if(r.tag) scene.remove(r.tag); if(r.jet) scene.remove(r.jet.obj);
+  scene.remove(r.av); if(r.tag) scene.remove(r.tag); if(r.jet){ removeChutes(r.jet); scene.remove(r.jet.obj); }
   NET.remotes.delete(id); if(r.n&&MODE!=='menu') flash(r.n+' left',2); netStatus();
 }
 const _tp=new V3();
@@ -1184,7 +1313,7 @@ function updateNet(dt){
   const now=performance.now();
   NET.claims.clear();
   for(const r of [...NET.remotes.values()]){
-    if(now-r.last>8000){ dropRemote(r.id); continue; }
+    if(now-r.last>(r.away?120000:25000)){ dropRemote(r.id); continue; }
     const flying=(r.m==='f'||r.m==='b')&&r.k;
     if(flying) NET.claims.set(r.k,r.n);
     const age=Math.min(0.6,(now-r.at)/1000);
@@ -1199,14 +1328,46 @@ function updateNet(dt){
       if(jetOn){ J.obj.position.copy(r.shown); J.obj.quaternion.copy(r.sq);
         if(J.gear&&Math.abs(J.gear.t-r.g)>0.005){ J.gear.t=J.gear.target=r.g; applyGear(J.gear); }
         if(J.canopy) setCanopy(J.canopy,r.c);
-        setSurfaces(J,r.s[0],r.s[1],r.s[2]); flameFX(J,r.rpm,r.thr,r.m==='f',false); navLightsFX(J,true,now/1000); } }
+        setSurfaces(J,r.s[0],r.s[1],r.s[2]); flameFX(J,r.rpm,r.thr,r.m==='f',false); navLightsFX(J,true,now/1000);
+        const has=J.chutes&&J.chutes.length;                                   // mirror their drag chute
+        if(r.pc&&!has&&CHUTE_SRC) deployChutes(J); else if(!r.pc&&has) releaseChutes(J,r.vel); } }
+    if(r.tag&&r.tagAway!==!!r.away){ r.tagAway=!!r.away; scene.remove(r.tag); r.tag.material.map.dispose(); r.tag=nameTag(r.n+(r.away?' (away)':'')); scene.add(r.tag); }
     if(r.tag){ r.tag.visible=r.av.visible||!!jetOn; r.tag.position.copy(r.shown); r.tag.position.y+=r.av.visible?2.4:5.5; }
   }
   // a jet someone else is flying leaves its hangar; mine stays visible while I'm in it
   for(const k in HJ){ const J=HJ[k], mine=J===PLANE&&(MODE==='flight'||MODE==='boarding');
     J.obj.visible=mine||(!(J===PLANE&&MODE==='crashed')&&!NET.claims.has(k)); }
-  NET.sendT-=dt;
-  if(NET.sendT<=0){ netSend(); NET.sendT=MODE==='flight'?0.1:MODE==='ground'||MODE==='boarding'?0.15:1.0; }
+  NET.radarT=(NET.radarT||0)-dt; if(NET.radarT<=0){ NET.radarT=0.1; drawRadar(); }
+}
+// State goes out from a timer, not from the render loop: browsers pause rendering in a background tab, which
+// used to silence a player the moment they switched windows (everyone else then dropped them after 8 s).
+setInterval(()=>{
+  const now=performance.now(), iv=document.hidden?900:(MODE==='flight'?100:(MODE==='ground'||MODE==='boarding')?150:1000);
+  if(now-NET.lastSend>=iv-8){ NET.lastSend=now; netSend(); }
+},50);
+// radar: everyone on the airbase relative to you, heading-up (12 km in the air, 800 m on foot)
+function drawRadar(){
+  const cv=$('radar'); if(!cv) return;
+  const show=(MODE==='flight'||MODE==='ground')&&NET.live; cv.hidden=!show; if(!show) return;
+  const g=cv.getContext('2d'), W=cv.width, c=W/2, R=c-8, fl=MODE==='flight';
+  const me=fl?P.pos:FP.pos, range=fl?12000:800;
+  const fx=fl?fwd().x:-Math.sin(FP.yaw), fz=fl?fwd().z:-Math.cos(FP.yaw), h=Math.atan2(fx,-fz);
+  g.clearRect(0,0,W,W);
+  g.fillStyle='rgba(8,16,24,.55)'; g.beginPath(); g.arc(c,c,R+4,0,Math.PI*2); g.fill();
+  g.strokeStyle='rgba(143,240,192,.35)'; g.lineWidth=1; for(const k of [1,0.5]){ g.beginPath(); g.arc(c,c,R*k,0,Math.PI*2); g.stroke(); }
+  g.fillStyle='#8ff0c0'; g.beginPath(); g.moveTo(c,c-7); g.lineTo(c-5,c+5); g.lineTo(c+5,c+5); g.closePath(); g.fill();
+  g.font='bold 11px Rajdhani, Arial, sans-serif'; g.textAlign='center'; g.fillStyle='rgba(143,240,192,.6)';
+  g.fillText((fl?range/1000+' km':range+' m'),c,W-3);
+  const Fx=Math.sin(h), Fz=-Math.cos(h), Rx=Math.cos(h), Rz=Math.sin(h);
+  for(const r of NET.remotes.values()){
+    if(!(r.m==='f'||r.m==='b'||r.m==='g')) continue;
+    const dx=r.shown.x-me.x, dz=r.shown.z-me.z, fd=dx*Fx+dz*Fz, rd=dx*Rx+dz*Rz, d=Math.hypot(dx,dz);
+    let x=rd/range*R, y=-fd/range*R; const out=Math.hypot(x,y)>R; if(out){ const k=R/Math.hypot(x,y); x*=k; y*=k; }
+    g.fillStyle=r.away?'#9aa7b4':(r.m==='g'?'#ffffff':'#ffd23f');
+    g.beginPath(); g.arc(c+x,c+y,out?3:4.5,0,Math.PI*2); out?(g.strokeStyle=g.fillStyle,g.stroke()):g.fill();
+    const dist=d>=1000?(d/1000).toFixed(1)+' km':Math.round(d)+' m', alt=r.m==='g'?'':' '+(r.shown.y-me.y>=0?'↑':'↓')+Math.abs(Math.round(r.shown.y-me.y))+'m';
+    g.fillText(r.n+(r.away?' (away)':''),c+x,c+y-8); g.fillStyle='rgba(234,242,255,.7)'; g.fillText(dist+alt,c+x,c+y+15);
+  }
 }
 
 // ---------- loop ----------
@@ -1216,7 +1377,7 @@ function frame(t){
   const dt=Math.min((t-last)/1000,0.05); last=t;
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateCam(dt); hud(); }
-  updateNet(dt); updateGear(dt); updateSurfaces(); updateAfterburner(); updateLights(t/1000); updateShadow(); updateAudio(); updateBoom(dt);
+  updateNet(dt); updateChutes(dt); updateGear(dt); updateSurfaces(); updateAfterburner(); updateLights(t/1000); updateShadow(); updateAudio(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   renderer.render(scene,camera);
 }
@@ -1234,7 +1395,7 @@ async function boot(){
     menuCam();
     requestAnimationFrame(frame);
     $('load').hidden=true; $('menu').hidden=false;
-    setTimeout(buildTrees,30); setTimeout(buildClouds,120);
+    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500);
     netInit();
   }catch(e){ showErr(e.message||String(e)); }
 }
