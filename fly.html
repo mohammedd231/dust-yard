@@ -80,7 +80,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v84</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v85</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -1709,22 +1709,23 @@ function lowestVertexY(root){                      // Box3.setFromObject reads c
     for(let i=0;i<p.count;i++){ _gpV.fromBufferAttribute(p,i).applyMatrix4(o.matrixWorld); if(_gpV.y<min) min=_gpV.y; } });
   return min;
 }
-function deployBoeingGear(J){
-  const m=J.model, mainDrop=3.6, noseDrop=3.0;
-  for(const n of ['Main_Gear_L_32','Main_Gear_R_44']){ const o=m.getObjectByName(n); if(o) o.position.y-=mainDrop; }
-  for(const n of ['Nose_Gear_A_L_48','Nose_Gear_B_L_50','Nose_Gear_A_R_52','Nose_Gear_B_R_46',
-                  'Gear_Arm_A_Top_L_54','Gear_Arm_A_Top_R_56','Gear_Arm_A_Bottom_L_58','Gear_Arm_A_Bottom_R_60',
-                  'Gear_Arm_B_Bottom_L_68','Gear_Arm_B_Bottom_R_70','Gear_Arm_B_Top_L_72','Gear_Arm_B_Top_R_74','Wheel_101']){
-    const o=m.getObjectByName(n); if(o) o.position.y-=noseDrop; }
+// The model ships its own rigged gear-retraction animation (rotating the real hinges, doors included) —
+// sample it at the "down" end instead of guessing a translation, which was leaving the legs stretched
+// and disconnected from their mounts.
+function deployBoeingGear(J, gltf){
+  const clip=gltf&&gltf.animations&&gltf.animations[0]; if(!clip) return;
+  const mixer=new THREE.AnimationMixer(J.model);
+  const action=mixer.clipAction(clip); action.clampWhenFinished=true; action.loop=THREE.LoopOnce; action.play();
+  action.time=clip.duration; mixer.update(0);                      // end of the clip = gear fully down, doors open
   J.holder.position.y=0; J.holder.updateMatrixWorld(true);
   J.holder.position.y=J.baseY=-lowestVertexY(J.holder);
 }
-const AIRLINER={ J:null, t:0, phase:'none', p0:new V3(), td:new V3(RWX,RWTOP,RWZ), apprT:44, rollT:13, snd:null };
+const AIRLINER={ J:null, t:0, phase:'none', p0:new V3(), td:new V3(RWX,RWTOP,RWZ), apprT:50, rollT:13, snd:null };
 function spawnAirliner(){
   loadGLB(JETS.boeing.file).then(g=>{
-    const J=buildJet(g,JETS.boeing); deployBoeingGear(J);
+    const J=buildJet(g,JETS.boeing); deployBoeingGear(J,g);
     AIRLINER.J=J; AIRLINER.t=0; AIRLINER.phase='approach';
-    AIRLINER.p0.set(RWX, RWTOP+820, RWZ+6400);                             // long final, well above the glideslope
+    AIRLINER.p0.set(RWX, RWTOP+480, RWZ+6400);                             // long, shallow, constant-speed final
     J.obj.position.copy(AIRLINER.p0); J.obj.quaternion.identity();
     AIRLINER.snd=makeLandingSound('heavy');
   }).catch(()=>{});
@@ -1733,9 +1734,13 @@ function updateAirliner(dt){
   const J=AIRLINER.J; if(!J||AIRLINER.phase==='none'||AIRLINER.phase==='done') return;
   AIRLINER.t+=dt;
   if(AIRLINER.phase==='approach'){
-    const a=clamp(AIRLINER.t/AIRLINER.apprT,0,1), e=smoothT(0,1,a);         // eased: fast at first, gentle flare into the flare/touchdown
-    J.obj.position.lerpVectors(AIRLINER.p0, AIRLINER.td, e);
-    if(a>=1){ AIRLINER.phase='rollout'; AIRLINER.t=0; J.obj.position.copy(AIRLINER.td); touchdownChirp(AIRLINER.snd); }
+    const a=clamp(AIRLINER.t/AIRLINER.apprT,0,1);                          // ground speed stays constant the whole way —
+    J.obj.position.x=lerp(AIRLINER.p0.x,AIRLINER.td.x,a);                  // only the sink rate eases off, for a real flare
+    J.obj.position.z=lerp(AIRLINER.p0.z,AIRLINER.td.z,a);
+    J.obj.position.y=lerp(AIRLINER.p0.y,AIRLINER.td.y,smoothT(0,1,a));
+    const pitch=lerp(-0.05,0,smoothT(0.7,1,a));
+    J.obj.quaternion.setFromEuler(_mEu.set(pitch,0,0));
+    if(a>=1){ AIRLINER.phase='rollout'; AIRLINER.t=0; J.obj.position.copy(AIRLINER.td); J.obj.quaternion.identity(); touchdownChirp(AIRLINER.snd); }
   } else if(AIRLINER.phase==='rollout'){
     const a=clamp(AIRLINER.t/AIRLINER.rollT,0,1), spd=lerp(36,1.5,a);       // touchdown roll, decelerating like reverse thrust + brakes
     J.obj.position.z-=spd*dt;
@@ -1745,14 +1750,14 @@ function updateAirliner(dt){
 }
 // A second ambient arrival: an F-16 lands on the same runway about a minute after the airliner —
 // shorter final, faster rollout, its own lighter engine/tyre sound.
-const F16LAND={ J:null, t:0, phase:'none', p0:new V3(), td:new V3(RWX,RWTOP,RWZ), apprT:24, rollT:9, snd:null };
+const F16LAND={ J:null, t:0, phase:'none', p0:new V3(), td:new V3(RWX,RWTOP,RWZ), apprT:30, rollT:9, snd:null };
 function spawnF16Lander(){
   loadGLB(JETS.f16.file).then(g=>{
     const J=buildJet(g,JETS.f16);
     if(J.gear){ J.gear.t=J.gear.target=1; applyGear(J.gear); }
     if(J.canopy) setCanopy(J.canopy, J.canopy.closed);
     F16LAND.J=J; F16LAND.t=0; F16LAND.phase='approach';
-    F16LAND.p0.set(RWX, RWTOP+300, RWZ+3200);
+    F16LAND.p0.set(RWX, RWTOP+220, RWZ+3200);
     J.obj.position.copy(F16LAND.p0); J.obj.quaternion.identity();
     F16LAND.snd=makeLandingSound('light');
   }).catch(()=>{});
@@ -1761,9 +1766,13 @@ function updateF16Land(dt){
   const J=F16LAND.J; if(!J||F16LAND.phase==='none'||F16LAND.phase==='done') return;
   F16LAND.t+=dt;
   if(F16LAND.phase==='approach'){
-    const a=clamp(F16LAND.t/F16LAND.apprT,0,1), e=smoothT(0,1,a);
-    J.obj.position.lerpVectors(F16LAND.p0, F16LAND.td, e);
-    if(a>=1){ F16LAND.phase='rollout'; F16LAND.t=0; J.obj.position.copy(F16LAND.td); touchdownChirp(F16LAND.snd); }
+    const a=clamp(F16LAND.t/F16LAND.apprT,0,1);                             // constant forward speed, eased sink only — no hover
+    J.obj.position.x=lerp(F16LAND.p0.x,F16LAND.td.x,a);
+    J.obj.position.z=lerp(F16LAND.p0.z,F16LAND.td.z,a);
+    J.obj.position.y=lerp(F16LAND.p0.y,F16LAND.td.y,smoothT(0,1,a));
+    const pitch=lerp(-0.06,0,smoothT(0.7,1,a));
+    J.obj.quaternion.setFromEuler(_mEu.set(pitch,0,0));
+    if(a>=1){ F16LAND.phase='rollout'; F16LAND.t=0; J.obj.position.copy(F16LAND.td); J.obj.quaternion.identity(); touchdownChirp(F16LAND.snd); }
   } else if(F16LAND.phase==='rollout'){
     const a=clamp(F16LAND.t/F16LAND.rollT,0,1), spd=lerp(55,3,a);          // fighter touchdown roll: faster, shorter
     J.obj.position.z-=spd*dt;
