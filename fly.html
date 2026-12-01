@@ -79,7 +79,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v67</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v68</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -1831,7 +1831,7 @@ function warnBeep(){ if(!AC) return; const t=AC.currentTime; for(let i=0;i<6;i++
 // TGP button: the pod camera (a second render, white-hot grey) fills the left MFD (an inset outside the cockpit).
 // Arrow keys slide the aim point over the ground, T locks it (POINT track), Space releases a GBU-31 that glides
 // onto the point with GPS/INS-style guidance (proportional navigation toward a fixed point, ≤4.5 g).
-const TGP={ on:false, aim:new V3(), locked:false, rt:null, cam:null, mat:null, ov:null, oScene:null, oCam:null, bombs:[], drawT:0, mfd:null, bid:0, gsm:[] };
+const TGP={ on:false, aim:new V3(), locked:false, rt:null, cam:null, mat:null, ov:null, oScene:null, oCam:null, bombs:[], drawT:0, mfd:null, bid:0, gsm:[], zoom:640 };   // zoom = pod frame width in metres, mouse wheel only
 function tgpInit(){
   if(TGP.rt) return;
   TGP.rt=new THREE.WebGLRenderTarget(512,512);
@@ -1918,9 +1918,9 @@ function updateTGP(dt){
     if(G.t<8&&Math.random()<dt*14) emitSmoke(_cv1.copy(G.p).add(_cv2.set((Math.random()-.5)*14,2+G.t*9+Math.random()*6,(Math.random()-.5)*14)),true);
     if(G.t>60){ G.crater.material.opacity-=dt*0.2; if(G.crater.material.opacity<=0){ scene.remove(G.crater); G.crater.geometry.dispose(); G.crater.material.dispose(); TGP.gsm.splice(i,1); } } }
   if(!TGP.on){ mk.hidden=true; if(PLANE&&PLANE.ck&&PLANE.ck.tgp) PLANE.ck.tgp.forEach(m=>m.visible=false); if(PLANE&&PLANE.ck){ const o=PLANE.ck.items.find(i=>i.k==='fcr'); if(o) o.pl.visible=true; } return; }
-  // slew the aim point over the ground with the arrow keys (rate grows with range); slewing breaks a POINT track
+  // arrows pan the X across the picture (up/down = toward/away along the boresight, left/right = across it); mouse wheel zooms instead
   const sx=kc('ArrowRight')-kc('ArrowLeft'), sy=kc('ArrowUp')-kc('ArrowDown');
-  if(sx||sy){ const slant=TGP.aim.distanceTo(P.pos), h=_cv1.set(fwd().x,0,fwd().z).normalize(), rgt=_cv2.set(-h.z,0,h.x), rate=Math.max(40,slant*0.18)*dt;
+  if(sx||sy){ const h=_cv1.set(fwd().x,0,fwd().z).normalize(), rgt=_cv2.set(-h.z,0,h.x), rate=TGP.zoom*0.5*dt;
     TGP.aim.addScaledVector(h,sy*rate).addScaledVector(rgt,sx*rate); TGP.aim.y=groundAt(TGP.aim.x,TGP.aim.z); if(TGP.locked){ TGP.locked=false; } }
   // the X in the outside view
   if(CAM.mode!==1){ _cv1.copy(TGP.aim).project(camera); if(_cv1.z<1&&Math.abs(_cv1.x)<1&&Math.abs(_cv1.y)<1){ mk.hidden=false; mk.style.left=((_cv1.x+1)/2*innerWidth)+'px'; mk.style.top=((1-_cv1.y)/2*innerHeight)+'px'; mk.className=TGP.locked?'lk':''; } else mk.hidden=true; }
@@ -1955,7 +1955,7 @@ function drawTGPOverlay(){
 function tgpRender(){
   if(!TGP.on||!TGP.rt||MODE!=='flight') return;
   TGP.cam.position.copy(P.pos).addScaledVector(up(),-1.6);
-  const slant=TGP.aim.distanceTo(TGP.cam.position); TGP.cam.fov=clamp(2*Math.atan(320/slant)*57.3,1.2,24); TGP.cam.updateProjectionMatrix();   // ~640 m wide picture
+  const slant=Math.max(TGP.aim.distanceTo(TGP.cam.position),10); TGP.cam.fov=clamp(2*Math.atan((TGP.zoom*0.5)/slant)*57.3,0.5,45); TGP.cam.updateProjectionMatrix();   // frame width set by TGP.zoom (mouse wheel), not by range
   TGP.cam.up.set(0,1,0); TGP.cam.lookAt(TGP.aim);
   const pl=PLANE&&PLANE.ck&&PLANE.ck.tgp; if(pl) pl.forEach(m=>m.visible=false);
   renderer.setRenderTarget(TGP.rt); renderer.render(scene,TGP.cam); renderer.setRenderTarget(null);
@@ -1968,7 +1968,8 @@ function tgpInset(){                            // outside the cockpit: the pod 
   renderer.render(TGP.oScene,TGP.oCam);
   renderer.setScissorTest(false); renderer.setViewport(0,0,innerWidth,innerHeight);
 }
-{ const b=$('tgpbtn'); if(b) b.addEventListener('click',e=>{ e.stopPropagation(); tgpToggle(); b.blur(); }); }
+{ const b=$('tgpbtn'); if(b) b.addEventListener('click',e=>{ e.stopPropagation(); tgpToggle(); b.blur(); });
+  addEventListener('wheel',e=>{ if(!TGP.on) return; e.preventDefault(); TGP.zoom=clamp(TGP.zoom*(e.deltaY>0?1.12:0.89),60,2600); },{ passive:false }); }
 
 // ---------- online: one shared airbase (Supabase Realtime broadcast + presence, same backend as Drift) ----------
 // Each client broadcasts its state ~10x/s. A jet someone is flying is "claimed": everyone else's parked
