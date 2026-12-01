@@ -71,7 +71,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v58</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v59</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -162,6 +162,12 @@ const scene=new THREE.Scene();
 const FOG=0xaac3d6; scene.fog=new THREE.Fog(FOG,1800,17500);
 const camera=new THREE.PerspectiveCamera(62, innerWidth/innerHeight, 0.3, 42000);
 scene.add(new THREE.HemisphereLight(0xd4e8ff,0x46563a,0.85));
+// sky reflections: the jets' metal/paint shaders need something to reflect, or metal renders near-black
+{ const c=document.createElement('canvas'); c.width=256; c.height=128; const g=c.getContext('2d'), gr=g.createLinearGradient(0,0,0,128);
+  gr.addColorStop(0,'#5d93c9'); gr.addColorStop(0.42,'#a9c7e0'); gr.addColorStop(0.5,'#e4ecf1'); gr.addColorStop(0.53,'#8d9474'); gr.addColorStop(1,'#4d5640');
+  g.fillStyle=gr; g.fillRect(0,0,256,128);
+  const tex=new THREE.CanvasTexture(c); tex.mapping=THREE.EquirectangularReflectionMapping; tex.encoding=THREE.sRGBEncoding;
+  const pm=new THREE.PMREMGenerator(renderer); scene.environment=pm.fromEquirectangular(tex).texture; tex.dispose(); pm.dispose(); }
 const sun=new THREE.DirectionalLight(0xfff0d4,1.0); sun.position.set(-0.45,1,0.35).multiplyScalar(10000); scene.add(sun);
 // real-time shadows: one sun shadow map that follows whatever you're looking at (jet, pilot on foot, the hangars)
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -359,6 +365,7 @@ const JETS={
   f16:    { name:'F-16 Fighting Falcon', file:'models/fly/f16.glb',    fit:15.06,
             canopy:{ nodes:['F-16-canopy_1'], frameFrom:['Object_4'], closed:0, open:0.7 },             // rear-hinged bubble canopy
             eye:[58.6,9.1],                                                                            // just ahead of the reclined seat's headrest
+            paint:{ match:/airframe/i, metal:0.22, rough:0.62, tint:[1.12,1.12,1.14] },                // painted light gull grey, not bare metal
             seat:{ src:'Object_8', use:'seat', hinge:[56,6.0,0], axis:[1,0,0],                         // ejection seat back + headrest, shrunk in cockpit view
                    cut:[[52.5,0,0,1,0,0],[58.3,0,0,-1,0,0],[0,6.0,0,0,1,0],[0,0,-1.7,0,0,1],[0,0,1.7,0,0,-1]] },
             // canopy actuator / structure right behind the seat: hidden from inside (it sits next to your head)
@@ -539,6 +546,8 @@ function buildJet(gltf, cfg){
   const ab=addAfterburner(m, cfg.exhaust);
   const lights=addNavLights(m);
   const vapor=addVapor(m);
+  if(cfg.paint){ const pt=cfg.paint, done=new Set(); m.traverse(o=>{ if(!o.isMesh||!o.material||done.has(o.material)||!pt.match.test(o.material.name||'')) return; done.add(o.material);
+    o.material.metalness=pt.metal; o.material.roughness=pt.rough; if(pt.tint) o.material.color.setRGB(pt.tint[0],pt.tint[1],pt.tint[2]); o.material.needsUpdate=true; }); }
   const chuteAt=new THREE.Object3D(); m.add(chuteAt);                               // drag-chute housing: tail cone, just above the nozzle(s)
   if(cfg.exhaust) chuteAt.position.set(cfg.exhaust.x+cfg.exhaust.r*0.3, cfg.exhaust.y+cfg.exhaust.r*1.25, 0);
   m.traverse(o=>{ if(o.isMesh&&!o.material.isShaderMaterial){ o.castShadow=true; o.receiveShadow=true; } });
@@ -607,7 +616,7 @@ function setupCockpit(J, ck){
 const GRN='#52ff8a', GRN2='rgba(82,255,138,.55)';
 function drawCockpit(J, force){
   const K=J.ck; if(!K) return;
-  const live=J===PLANE&&MODE==='flight'&&CAM.mode===1;
+  const live=J===PLANE&&(MODE==='flight'||MODE==='boarding')&&CAM.mode===1;
   K.glow.intensity=(J===PLANE&&engineOn&&(MODE==='flight'||MODE==='boarding'))?(CAM.mode===1?0.9:0.4):0;
   if(!live&&!force) return;
   const now=performance.now(); if(!force&&now-K.t<80) return; K.t=now;
@@ -615,10 +624,28 @@ function drawCockpit(J, force){
   const st={ pitch:_ee.x*57.3, roll:-_ee.z*57.3, hdg:(Math.atan2(fwd().x,-fwd().z)*57.3+360)%360,
     kt:P.spd*1.944, ft:P.pos.y*3.281, vs:P.vel.y*196.85, g:P.g, mach:P.spd/sos(P.pos.y), aoa:P.aoa*57.3, thr:P.thr, rpm:P.rpm, gear:gearDown(), t:now/1000 };
   if(!live){ st.pitch=st.roll=0; st.kt=0; st.ft=RWTOP*3.281; st.hdg=270; }
-  drawHUD(K,st,live);
+  const bt=K.boot?(now-K.boot)/1000:99;          // seconds since avionics power-up (negative = not powered yet)
+  if(live&&bt<6) drawHUD(K,st,bt>5.2&&(bt>5.6||Math.random()>0.5)); else drawHUD(K,st,live);   // HUD flickers on last
   for(const o of K.items){ const g=o.g, W=o.cv.width, Hh=o.cv.height; g.save(); g.clearRect(0,0,W,Hh);
-    ({fcr:drawFCR,hsd:drawHSD,asi:drawASI,alt:drawALT,adi:drawADI,hsi:drawHSI,rwr:drawRWR,ded:drawDED})[o.k](g,W,Hh,st,live);
+    if(live&&bt<5&&(o.k==='fcr'||o.k==='hsd'||o.k==='ded'||o.k==='rwr')) drawBoot(g,W,Hh,bt,o.k);
+    else ({fcr:drawFCR,hsd:drawHSD,asi:drawASI,alt:drawALT,adi:drawADI,hsi:drawHSI,rwr:drawRWR,ded:drawDED})[o.k](g,W,Hh,st,live);
     g.restore(); o.tex.needsUpdate=true; }
+}
+// avionics boot: dark, then a spinner + LOADING with a progress bar and self-test lines, then READY
+function drawBoot(g,W,H,bt,k){
+  g.fillStyle='#020a05'; if(k==='rwr'){ g.beginPath(); g.arc(W/2,H/2,W/2-2,0,Math.PI*2); g.fill(); } else g.fillRect(0,0,W,H);
+  if(bt<0) return;                                               // no power yet
+  if(bt<0.35){ g.fillStyle='rgba(120,255,170,'+(0.5-bt)+')'; g.fillRect(0,H/2-2,W,4); return; }   // power-on line flash
+  const cx=W/2, sm=k==='ded'||k==='rwr', cy=sm?H/2:H/2-18, R=sm?Math.min(W,H)*0.28:26, p=clamp((bt-0.6)/3.6,0,1);
+  g.strokeStyle='rgba(82,255,138,.18)'; g.lineWidth=sm?3:5; g.beginPath(); g.arc(cx,cy,R,0,Math.PI*2); g.stroke();
+  g.strokeStyle=GRN; g.beginPath(); g.arc(cx,cy,R,bt*5.5,bt*5.5+Math.PI*1.3); g.stroke();
+  if(k==='ded'){ txt(g,p<1?'SYSTEM INIT '+Math.round(p*100)+'%':'READY',cx+70,cy,15,'left'); return; }
+  if(k==='rwr') return;
+  txt(g,p<1?'LOADING '+(k==='fcr'?'FCR OFP':'NAV OFP'):'READY',cx,cy+R+22,15);
+  g.strokeStyle=GRN2; g.lineWidth=1; g.strokeRect(30,cy+R+38,W-60,10); g.fillStyle=GRN; g.fillRect(31,cy+R+39,(W-62)*p,8);
+  txt(g,Math.round(p*100)+'%',cx,cy+R+60,12,'center',GRN2);
+  const L=k==='fcr'?['MMC  INIT','MUX BUS 1553  OK','RADAR XMTR  STBY','FCR BIT  PASS']:['INS ALIGN','GPS  ACQ','DTC LOAD  OK','HSD BIT  PASS'];
+  L.forEach((l,i)=>{ if(p>(i+0.5)/4.5) txt(g,l,14,24+i*15,11,'left',GRN2); });
 }
 function txt(g,s,x,y,sz,al,col){ g.font='bold '+sz+'px "Courier New", monospace'; g.textAlign=al||'center'; g.textBaseline='middle'; g.fillStyle=col||GRN; g.fillText(s,x,y); }
 function drawHUD(K,s,live){
@@ -1015,10 +1042,10 @@ function blockedAt(x,z){
   return false;
 }
 function setCanopy(C,a){ C.a=a; C.piv.quaternion.setFromAxisAngle(C.ax,a); }
-function animCanopy(to, done){
+function animCanopy(to, done, ms){
   const C=PLANE&&PLANE.canopy; if(!C){ done&&done(); return; }
-  const a0=C.a, t0=performance.now();
-  (function step(){ const t=clamp((performance.now()-t0)/1400,0,1); setCanopy(C, a0+(to-a0)*smoothT(0,1,t));
+  const a0=C.a, t0=performance.now(), dur=ms||1400;
+  (function step(){ const t=clamp((performance.now()-t0)/dur,0,1); setCanopy(C, a0+(to-a0)*smoothT(0,1,t));
     if(t<1) requestAnimationFrame(step); else done&&done(); })();
 }
 const closeCanopy=done=>animCanopy(PLANE&&PLANE.canopy?PLANE.canopy.closed:0, done);
@@ -1362,8 +1389,11 @@ function board(J){
   PLANE=J; currentJet=J.key; attachTaxiLight(J); J.velRef=P.vel;
   MODE='boarding'; $('prompt').hidden=true; $('footkeys').hidden=true; if(document.exitPointerLock) document.exitPointerLock();
   resetToHangar(); initAudio(); P.rpm=0; engineOn=true;          // engine start: RPM winds up to idle while the canopy closes
-  closeCanopy(()=>{ MODE='flight'; $('hud').hidden=false; CAM.mode=0; CAM.off=null;
-    flash('Engine starting… then a touch of Shift to taxi, steer with A/D along the yellow line onto the runway',7); });
+  // you're in the seat: cockpit view, canopy comes down over you, then the avionics boot
+  CAM.mode=1; resetLook(); CAM.hp=0.12; if(J.ck) J.ck.boot=performance.now()+1500;
+  flash('Canopy closing…',2.6);
+  animCanopy(J.canopy?J.canopy.closed:0, ()=>{ MODE='flight'; $('hud').hidden=false;
+    flash('Avionics starting… a touch of Shift to taxi, A/D to steer along the yellow line · C for the outside view',7); }, 3200);
 }
 // ---- crash: fireball + smoke, then the mishap card ----
 const BOOM=[]; let puffTex=null;
@@ -1686,6 +1716,7 @@ function frame(t){
   const dt=Math.min((t-last)/1000,0.05); last=t;
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateCam(dt); hud(); }
+  else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
   updateNet(dt); updateChutes(dt); updateVapor(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(); updateLights(t/1000); updateShadow(); updateAudio(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   renderer.render(scene,camera);
