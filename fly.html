@@ -69,7 +69,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v34</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v35</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -846,7 +846,8 @@ addEventListener('mousemove',e=>{ if(MODE==='ground'&&(document.pointerLockEleme
 
 // ---------- state machine ----------
 let MODE='menu', nearJet=null;
-function enterGround(){ initAudio(); MODE='ground'; footInit(HJ[currentJet]); $('menu').hidden=true; $('footkeys').hidden=false; const c=$('c'); if(c.requestPointerLock) c.requestPointerLock(); }
+function enterGround(){ initAudio(); MODE='ground'; footInit(HJ[currentJet]); $('menu').hidden=true; $('footkeys').hidden=false; lockPtr(); }
+function lockPtr(){ const c=$('c'); try{ const p=c.requestPointerLock&&c.requestPointerLock(); if(p&&p.catch) p.catch(()=>{}); }catch(e){} }
 function board(J){
   if(!J) return;
   const who=NET.claims.get(J.key); if(who){ flash(who+' is already flying the '+J.name,2.5); return; }
@@ -892,7 +893,7 @@ function afterCrash(toRunway){
 $('btnRunway').addEventListener('click',()=>afterCrash(true)); $('btnHangar').addEventListener('click',()=>afterCrash(false));
 function _noop(){
 }
-$('c').addEventListener('click',()=>{ if(MODE==='ground'&&!document.pointerLockElement&&$('c').requestPointerLock) $('c').requestPointerLock(); });
+$('c').addEventListener('click',()=>{ if(MODE==='ground'&&!document.pointerLockElement) lockPtr(); });
 ['thrup','thrdn'].forEach(id=>{ const b=$(id); if(!b)return;
   const on=e=>{ e.preventDefault(); if(id==='thrup')thrUp=true; else thrDn=true; };
   const off=()=>{ if(id==='thrup')thrUp=false; else thrDn=false; };
