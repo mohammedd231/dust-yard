@@ -71,7 +71,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v55</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v56</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -781,7 +781,7 @@ const VAPOR_FS=`uniform float t; uniform float k; uniform float lay; varying vec
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1.0,0.0)),f.x),mix(h(i+vec2(0.0,1.0)),h(i+vec2(1.0,1.0)),f.x),f.y); }
 void main(){ float u=vUv.x, v=vUv.y;
-  float edge=smoothstep(0.0,0.2,u)*(1.0-smoothstep(0.45,1.0,u))*smoothstep(0.0,0.15,v)*(1.0-smoothstep(0.8,1.0,v));
+  float edge=smoothstep(0.0,0.2,u)*(1.0-smoothstep(0.45,1.0,u))*smoothstep(0.0,0.12,v)*(1.0-smoothstep(0.35,1.0,v));   // densest at the root, gone by mid-span
   float s=n(vec2(u*4.0-t*7.0+lay*3.1, v*9.0))*0.55+n(vec2(u*10.0-t*13.0, v*24.0+lay*5.0))*0.3+n(vec2(u*22.0-t*21.0, v*50.0))*0.15;
   float a=edge*smoothstep(0.38-0.25*k,0.85,s+0.2*k)*k;
   gl_FragColor=vec4(0.95,0.97,1.0,a*(lay>0.5?0.45:0.8)); }`;
@@ -793,7 +793,7 @@ function addVapor(m){
   let tipZ=0, tipY=0; for(let i=0;i<P3.length;i+=3) if(P3[i+2]>tipZ){ tipZ=P3[i+2]; tipY=P3[i+1]; }
   if(tipZ<1) return null;
   const st=[];
-  for(let f=0.22; f<=0.93; f+=0.07){ const z=f*tipZ, b=0.045*tipZ; let le=-1e9, te=1e9, n=0, ys=0;
+  for(let f=0.17; f<=0.6; f+=0.05){ const z=f*tipZ, b=0.04*tipZ;          // inner wing / strake root only, like the real thing let le=-1e9, te=1e9, n=0, ys=0;
     for(let i=0;i<P3.length;i+=3){ const y=P3[i+1]; if(Math.abs(P3[i+2]-z)>b||y<tipY-0.3||y>tipY+0.55) continue; le=Math.max(le,P3[i]); te=Math.min(te,P3[i]); ys+=y; n++; }
     if(n>4&&le-te>0.4) st.push({ z, le, te, y:ys/n }); }
   if(st.length<3) return null;
