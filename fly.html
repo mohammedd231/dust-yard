@@ -79,7 +79,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v68</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v69</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -1477,21 +1477,23 @@ const BOOM=[]; let puffTex=null;
 function getPuff(){ if(puffTex) return puffTex; const c=document.createElement('canvas'); c.width=c.height=64; const g=c.getContext('2d');
   const gr=g.createRadialGradient(32,32,2,32,32,31); gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(.5,'rgba(255,255,255,.5)'); gr.addColorStop(1,'rgba(255,255,255,0)');
   g.fillStyle=gr; g.fillRect(0,0,64,64); return puffTex=new THREE.CanvasTexture(c); }
-function explode(p){
+function explode(p,big){
+  const sc=big?2.6:1, life=big?2.6:1.6;
   const fire=new THREE.Mesh(new THREE.SphereGeometry(1,16,12), new THREE.MeshBasicMaterial({ color:0xff7a2e, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false }));
-  fire.position.copy(p); scene.add(fire); BOOM.push({ o:fire, t:0, life:1.6, kind:'fire' });
-  const light=new THREE.PointLight(0xff8a3a,8,260); light.position.copy(p); scene.add(light); BOOM.push({ o:light, t:0, life:1.6, kind:'light' });
-  for(let i=0;i<40;i++){ const spark=i<12, sp=new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:spark?0xffa040:0x262628, transparent:true, depthWrite:false, blending:spark?THREE.AdditiveBlending:THREE.NormalBlending }));
-    sp.position.copy(p); scene.add(sp); BOOM.push({ o:sp, t:0, life:spark?1.2+Math.random():3+Math.random()*3, kind:spark?'spark':'smoke',
-      v:new V3(Math.random()-.5,Math.random()*0.8+0.2,Math.random()-.5).multiplyScalar(spark?45:12) }); }
+  fire.position.copy(p); scene.add(fire); BOOM.push({ o:fire, t:0, life, kind:'fire', sc });
+  const light=new THREE.PointLight(0xff8a3a,big?22:8,big?520:260); light.position.copy(p); scene.add(light); BOOM.push({ o:light, t:0, life, kind:'light', sc:big?22:8 });
+  for(let i=0;i<(big?90:40);i++){ const spark=i<(big?26:12), sp=new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:spark?0xffa040:0x262628, transparent:true, depthWrite:false, blending:spark?THREE.AdditiveBlending:THREE.NormalBlending }));
+    sp.position.copy(p); scene.add(sp); BOOM.push({ o:sp, t:0, life:spark?1.2+Math.random():(big?8+Math.random()*6:3+Math.random()*3), kind:spark?'spark':'smoke', sc,
+      v:new V3(Math.random()-.5,Math.random()*0.8+0.2,Math.random()-.5).multiplyScalar(spark?(big?80:45):(big?20:12)) }); }
 }
 function updateBoom(dt){
   for(let i=BOOM.length-1;i>=0;i--){ const b=BOOM[i]; b.t+=dt; const k=b.t/b.life;
     if(k>=1){ scene.remove(b.o); BOOM.splice(i,1); continue; }
-    if(b.kind==='fire'){ b.o.scale.setScalar(4+k*32); b.o.material.opacity=1-k; }
-    else if(b.kind==='light') b.o.intensity=8*(1-k);
+    const sc=b.sc||1;
+    if(b.kind==='fire'){ b.o.scale.setScalar(sc*(4+k*32)); b.o.material.opacity=1-k; }
+    else if(b.kind==='light') b.o.intensity=sc*(1-k);
     else { b.o.position.addScaledVector(b.v,dt); b.v.multiplyScalar(1-dt*0.9); if(b.kind==='smoke') b.v.y+=dt*2.5;
-      b.o.scale.setScalar(b.kind==='spark'?3+k*4:6+k*28); b.o.material.opacity=(b.kind==='spark'?1:0.8)*(1-k); }
+      b.o.scale.setScalar(sc*(b.kind==='spark'?3+k*4:6+k*28)); b.o.material.opacity=(b.kind==='spark'?1:0.8)*(1-k); }
   }
 }
 function crash(title,why){
@@ -1902,10 +1904,14 @@ function stepBomb(B,dt){
 }
 function bombImpact(B){
   B.done=true; scene.remove(B.mesh);
-  const p=B.pos.clone(); explode(p); explode(p.clone().add(_cv1.set(6,3,-4)));
-  const crater=new THREE.Mesh(new THREE.CircleGeometry(11,24), new THREE.MeshBasicMaterial({ color:0x15120f, transparent:true, opacity:0.75, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-4 }));
-  crater.rotation.x=-Math.PI/2; crater.position.set(p.x,groundAt(p.x,p.z)+0.15,p.z); scene.add(crater);
-  TGP.gsm.push({ p, t:0, crater });
+  const p=B.pos.clone(); p.y=groundAt(p.x,p.z);
+  explode(p,true); explode(p.clone().add(_cv1.set(7,2,-5)),true);              // one big fireball, GBU-31 sized
+  const crater=new THREE.Mesh(new THREE.CircleGeometry(15,28), new THREE.MeshBasicMaterial({ color:0x120f0c, transparent:true, opacity:0.82, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-4 }));
+  crater.rotation.x=-Math.PI/2; crater.position.set(p.x,p.y+0.15,p.z); scene.add(crater);
+  const flame=new THREE.Sprite(new THREE.SpriteMaterial({ map:getGlow(), color:0xff8a2a, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending }));
+  flame.position.set(p.x,p.y+3,p.z); flame.scale.setScalar(16); scene.add(flame);
+  const flight=new THREE.PointLight(0xff7a30,10,170); flight.position.set(p.x,p.y+4,p.z); scene.add(flight);
+  TGP.gsm.push({ p, t:0, crater, flame, flight, life:62 });          // burning wreckage — stays lit for about a minute, visible to the eye and on the TGP picture
   if(B.local){ const miss=Math.hypot(p.x-B.tgt.x,p.z-B.tgt.z); flash(miss<15?'SHACK — direct hit':'Impact '+Math.round(miss)+' m from the target',2.8); }
 }
 function updateTGP(dt){
@@ -1914,9 +1920,14 @@ function updateTGP(dt){
   btn.hidden=!avail; if(!avail&&TGP.on) tgpToggle(false);
   for(let i=TGP.bombs.length-1;i>=0;i--){ const B=TGP.bombs[i]; if(!B.done) stepBomb(B,dt); if(B.done) TGP.bombs.splice(i,1); }
   // impact smoke columns and craters
-  for(let i=TGP.gsm.length-1;i>=0;i--){ const G=TGP.gsm[i]; G.t+=dt;
-    if(G.t<8&&Math.random()<dt*14) emitSmoke(_cv1.copy(G.p).add(_cv2.set((Math.random()-.5)*14,2+G.t*9+Math.random()*6,(Math.random()-.5)*14)),true);
-    if(G.t>60){ G.crater.material.opacity-=dt*0.2; if(G.crater.material.opacity<=0){ scene.remove(G.crater); G.crater.geometry.dispose(); G.crater.material.dispose(); TGP.gsm.splice(i,1); } } }
+  for(let i=TGP.gsm.length-1;i>=0;i--){ const G=TGP.gsm[i]; G.t+=dt; const life=G.life||60, fadeAt=life-8;
+    if(Math.random()<dt*(G.t<8?14:3.2)) emitSmoke(_cv1.copy(G.p).add(_cv2.set((Math.random()-.5)*14,2+Math.min(G.t,8)*9+Math.random()*6,(Math.random()-.5)*14)),true);
+    if(G.flame){ const fl=clamp(1-Math.max(0,G.t-fadeAt)/8,0,1), j=0.75+Math.random()*0.5+Math.sin(G.t*11)*0.12;
+      G.flame.scale.setScalar((8+Math.sin(G.t*6)*1.5)*j*fl); G.flame.material.opacity=fl; G.flight.intensity=10*j*fl; }
+    if(G.t>life){ scene.remove(G.crater); G.crater.geometry.dispose(); G.crater.material.dispose();
+      if(G.flame){ scene.remove(G.flame); G.flame.material.dispose(); scene.remove(G.flight); }
+      TGP.gsm.splice(i,1); continue; }
+    if(G.t>life-8) G.crater.material.opacity=0.82*(1-(G.t-(life-8))/8); }
   if(!TGP.on){ mk.hidden=true; if(PLANE&&PLANE.ck&&PLANE.ck.tgp) PLANE.ck.tgp.forEach(m=>m.visible=false); if(PLANE&&PLANE.ck){ const o=PLANE.ck.items.find(i=>i.k==='fcr'); if(o) o.pl.visible=true; } return; }
   // arrows pan the X across the picture (up/down = toward/away along the boresight, left/right = across it); mouse wheel zooms instead
   const sx=kc('ArrowRight')-kc('ArrowLeft'), sy=kc('ArrowUp')-kc('ArrowDown');
