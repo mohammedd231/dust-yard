@@ -71,7 +71,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v40</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v41</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -1005,8 +1005,10 @@ function updateCam(dt){
   if(CAM.mode===0){
     // smooth the camera's OFFSET from the jet (not its world position) so it never falls behind at speed
     // locked to the jet's own frame: rolls and turns WITH the jet, never re-levels mid-manoeuvre
-    camera.position.copy(P.pos).addScaledVector(f,-23).addScaledVector(u,6+SUS.h*0.45); camera.up.copy(u);   // a little of the strut bounce reaches the camera
-    camera.lookAt(P.pos.clone().addScaledVector(f,22).addScaledVector(u,1.2)); }
+    // with the drag chute out the camera eases back and up so the canopies stay in view
+    const chOn=PLANE&&PLANE.chutes&&PLANE.chutes.length; CAM.ch=(CAM.ch||0)+((chOn?1:0)-(CAM.ch||0))*Math.min(1,dt*1.5);
+    camera.position.copy(P.pos).addScaledVector(f,-23-17*CAM.ch).addScaledVector(u,6+5*CAM.ch+SUS.h*0.45); camera.up.copy(u);   // a little of the strut bounce reaches the camera
+    camera.lookAt(P.pos.clone().addScaledVector(f,22-30*CAM.ch).addScaledVector(u,1.2)); }
   else { camera.position.copy(P.pos).addScaledVector(f,3).addScaledVector(u,1.4); camera.up.copy(u); camera.lookAt(P.pos.clone().addScaledVector(f,200)); }
 }
 
