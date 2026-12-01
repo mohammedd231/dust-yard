@@ -69,7 +69,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v37</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v38</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -825,10 +825,10 @@ function flight(dt){
   if(P.onGround){
     _ee.setFromQuaternion(P.quat,'YXZ'); let yaw=_ee.y, pitch=_ee.x;
     // nosewheel steering as a real wheel: turn rate = v·tan(steer angle)/wheelbase. The steer-angle limit
-    // shrinks with speed (≈32° at walking pace, a few degrees on the takeoff roll), so slow = tight, fast = wide.
+    // is the gear's 32° at walking pace and shrinks so the tyres never pull more than ~0.45 g: slow = tight, fast = wide.
     // With the nose wheel in the air (rotating) it can't steer at all.
     const G=PLANE&&PLANE.gear, wb=G&&G.wb?G.wb:4.5;
-    const dMax=(0.53/(1+(speed/9)*(speed/9))+0.03)*(pitch>0.012?0:1);
+    const dMax=Math.min(0.56, Math.atan(4.5*wb/Math.max(1,speed*speed)))*(pitch>0.012?0:1);   // 32° gear limit, and ≤ ~0.45 g sideways
     yaw-=speed*Math.tan(clamp(ctrl.yaw+ctrl.roll,-1,1)*dMax)/wb*dt;
     // rotation: the stabilator only gets authority near Vr, and the nose comes up at a few °/s — not instantly.
     // After touchdown the nose lowers gently onto its wheel.
@@ -1240,7 +1240,7 @@ async function boot(){
 }
 $('go').addEventListener('click', ()=>{ saveName(); enterGround(); });
 document.querySelectorAll('.jetbtn').forEach(b=>b.addEventListener('click',()=>{ if(MODE==='menu') pickStart(b.dataset.jet); }));
-if(/[?&]dbg/.test(location.search)) window.__fly={ FP, P, keys, CAM, toggleGear, HJ, NET, board:k=>board(HJ[k]), enter:()=>enterGround(),
+if(/[?&]dbg/.test(location.search)) window.__fly={ FP, P, keys, CAM, toggleGear, HJ, NET, SUS, board:k=>board(HJ[k]), enter:()=>enterGround(),
   get PLANE(){return PLANE;}, get MODE(){return MODE;}, get near(){return nearJet;}, cockpitWorld, pickStart };
 setTimeout(boot,50);
 })();
