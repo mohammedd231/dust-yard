@@ -80,7 +80,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v82</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v83</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -1661,6 +1661,32 @@ function updateMission(dt){
 }
 addEventListener('keydown',e=>{ if(e.code==='Enter'&&MISSION.active&&!MISSION.broke){ MISSION.broke=true; flash('Escorts breaking — right jet banking right, left jet banking left',3); } });
 $('missionbtn').addEventListener('click', startMission);
+
+// ---------- ambient: a Boeing 787 lands itself on Runway 36 shortly after you load in ----------
+// Purely cosmetic background flavor — not tied to whatever the player is doing (walking, flying, in a
+// menu) — scripted position, no physics, no collision. Touches down well inside the first minute.
+const AIRLINER={ J:null, t:0, phase:'none', p0:new V3(), apprT:44, rollT:13 };
+function spawnAirliner(){
+  loadGLB(JETS.boeing.file).then(g=>{
+    const J=buildJet(g,JETS.boeing);
+    AIRLINER.J=J; AIRLINER.t=0; AIRLINER.phase='approach';
+    AIRLINER.p0.set(RWX, RWTOP+820, RW_START.z+6400);                       // long final, well above the glideslope
+    J.obj.position.copy(AIRLINER.p0); J.obj.quaternion.identity();
+  }).catch(()=>{});
+}
+function updateAirliner(dt){
+  const J=AIRLINER.J; if(!J||AIRLINER.phase==='none'||AIRLINER.phase==='done') return;
+  AIRLINER.t+=dt;
+  if(AIRLINER.phase==='approach'){
+    const a=clamp(AIRLINER.t/AIRLINER.apprT,0,1), e=smoothT(0,1,a);         // eased: fast at first, gentle flare into the flare/touchdown
+    J.obj.position.lerpVectors(AIRLINER.p0, RW_START, e);
+    if(a>=1){ AIRLINER.phase='rollout'; AIRLINER.t=0; J.obj.position.copy(RW_START); }
+  } else if(AIRLINER.phase==='rollout'){
+    const a=clamp(AIRLINER.t/AIRLINER.rollT,0,1), spd=lerp(36,1.5,a);       // touchdown roll, decelerating like reverse thrust + brakes
+    J.obj.position.z-=spd*dt;
+    if(a>=1){ AIRLINER.phase='done'; setTimeout(()=>{ if(AIRLINER.J){ scene.remove(AIRLINER.J.obj); AIRLINER.J=null; } },9000); }
+  }
+}
 function _noop(){
 }
 $('c').addEventListener('click',()=>{ if(MODE==='ground'&&!document.pointerLockElement) lockPtr(); });
@@ -2311,7 +2337,7 @@ function frame(t){
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateMission(dt); updateCam(dt); hud(); }
   else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
-  updateNet(dt); updateDrone(dt); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(); updateLights(t/1000); updateShadow(); updateAudio(); updateBoom(dt);
+  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(); updateLights(t/1000); updateShadow(); updateAudio(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   tgpRender();
   renderer.render(scene,camera);
@@ -2331,7 +2357,7 @@ async function boot(){
     menuCam();
     requestAnimationFrame(frame);
     $('load').hidden=true; $('menu').hidden=false;
-    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500);
+    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(spawnAirliner,2000);
     netInit();
   }catch(e){ showErr(e.message||String(e)); }
 }
