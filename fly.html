@@ -71,7 +71,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v51</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v52</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -361,6 +361,8 @@ const JETS={
             eye:[58.6,9.1],                                                                            // just ahead of the reclined seat's headrest
             seat:{ src:'Object_8', use:'seat', hinge:[56,6.0,0], axis:[1,0,0],                         // ejection seat back + headrest, shrunk in cockpit view
                    cut:[[52.5,0,0,1,0,0],[58.3,0,0,-1,0,0],[0,6.0,0,0,1,0],[0,0,-1.7,0,0,1],[0,0,1.7,0,0,-1]] },
+            // canopy actuator / structure right behind the seat: hidden from inside (it sits next to your head)
+            ckHide:[ { src:'Object_8', use:'aft', hinge:[50,7,0], axis:[1,0,0], cut:[[46,0,0,1,0,0],[52.5,0,0,-1,0,0],[0,7.2,0,0,1,0]] } ],
             // live instruments laid onto the model's own panel spots (native units: centre, panel normal, size)
             cockpit:{ hud:{ c:[63.9,8.85,0], w:1.66, h:1.4 }, glow:[61.5,8.2,0],
               items:[ { k:'fcr', c:[65.208,5.87,-1.70], n:[-0.974,0.225,0], w:1.07, h:1.0 },      // left MFD: radar
@@ -527,6 +529,7 @@ function buildJet(gltf, cfg){
   // everything below is set up in model space, before the jet is oriented into the world
   const surf=[]; (cfg.surfaces||[]).forEach(s=>{ const h=s.cut?cutSurface(m,s):hingeSurface(m,s); if(h) surf.push(h); });
   const seat=cfg.seat?cutSurface(m,cfg.seat):null;
+  const ckHide=(cfg.ckHide||[]).map(h=>cutSurface(m,h)).filter(Boolean);
   const gear=setupGear(m, cfg.gear);
   const canopy=setupCanopy(m, cfg.canopy);
   const jetBox=new THREE.Box3().setFromObject(m);          // gear down: lowest point = wheels
@@ -545,13 +548,15 @@ function buildJet(gltf, cfg){
   const eye=new THREE.Object3D(); m.add(eye);
   if(cfg.eye) eye.position.set(cfg.eye[0],cfg.eye[1],0);                          // measured on the model's own seat/panel (native units)
   else if(canopy){ const S=m.scale.x; eye.position.set((canopy.cx-0.12*canopy.len)/S, (canopy.sill+Math.min(0.78,0.62*(canopy.top-canopy.sill)))/S, 0); }
+  // canopy glass: keep its tint from outside, nearly clear from inside (looking through it shouldn't darken the sky)
+  const glass=[]; m.traverse(o=>{ if(o.isMesh&&/glass/i.test(o.material.name)&&!glass.includes(o.material)){ glass.push(o.material); o.material.userData.op=o.material.opacity; } });
   // from inside, the skin must render both faces (else the cockpit walls and canopy rails vanish); the HUD combiner is glass
   m.traverse(o=>{ if(!o.isMesh||o.material.isShaderMaterial) return;
     if(/hud/i.test(o.material.name)){ o.material.transparent=true; o.material.opacity=0.05; o.material.depthWrite=false; }
     else if(!o.material.transparent) o.material.side=THREE.DoubleSide; });
   if(canopy) setCanopy(canopy, canopy.open);
   return { obj, holder, model:m, surf, ab, gear, canopy, cockpit, lights, name:cfg.name, baseY:holder.position.y,
-           chuteAt, chuteN:cfg.chutes||1, chutes:[], velRef:null, eye, seat };
+           chuteAt, chuteN:cfg.chutes||1, chutes:[], velRef:null, eye, seat, ckHide, glass };
 }
 // the three hangar jets, by key
 const HJ={};
@@ -1181,7 +1186,10 @@ const _cq1=new Q(), _cq2=new Q(), _cv=new V3(), _cw=new V3();
 function setNear(n){ if(camera.near!==n){ camera.near=n; camera.updateProjectionMatrix(); } }
 function updateCam(dt){
   if(!PLANE) return; const f=fwd(), u=up();
-  if(PLANE.seat) PLANE.seat.piv.scale.setScalar(CAM.mode===1?0.5:1);       // smaller seat from inside, so you can look back over the wing
+  const inCk=CAM.mode===1;
+  if(PLANE.seat) PLANE.seat.piv.scale.setScalar(inCk?0.5:1);       // smaller seat from inside, so you can look back over the wing
+  if(PLANE.ckHide) for(const h of PLANE.ckHide) h.piv.visible=!inCk;
+  if(PLANE.glass) for(const gm of PLANE.glass) gm.opacity=inCk?Math.min(0.05,gm.userData.op):gm.userData.op;
   if(CAM.mode===1&&PLANE.eye){
     // cockpit: the pilot's eye rides with the airframe (suspension included); the head turns in the jet's frame
     setNear(0.05);
