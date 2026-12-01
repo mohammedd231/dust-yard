@@ -80,7 +80,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v79</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v80</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -1435,8 +1435,8 @@ function footUpdate(dt){
     const d=Math.min(Math.hypot(FP.pos.x-b.x,FP.pos.z-b.z)/3.2, Math.hypot(FP.pos.x-ck.x,FP.pos.z-ck.z)/4);
     if(d<1&&d<best){ best=d; near=J; } }
   const pr=$('prompt'), who=near&&NET.claims.get(near.key);
-  if(near){ const t=who?near.name+' — '+who+' is flying it':'<b>'+near.name+'</b> · climb the ladder to look in · press <b>E</b> to fly it';
-    if(pr.dataset.t!==t){ pr.dataset.t=t; pr.innerHTML=who?esc(t):t; } }
+  if(near){ const t='<b>'+near.name+'</b> · climb the ladder to look in · press <b>E</b> to fly it'+(who?' · '+esc(who)+' is also flying one':'');
+    if(pr.dataset.t!==t){ pr.dataset.t=t; pr.innerHTML=t; } }
   pr.hidden=!near; return near;
 }
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -1533,7 +1533,6 @@ function enterGround(){ initAudio(); MODE='ground'; footInit(HJ[currentJet]); $(
 function lockPtr(){ const c=$('c'); try{ const p=c.requestPointerLock&&c.requestPointerLock(); if(p&&p.catch) p.catch(()=>{}); }catch(e){} }
 function board(J){
   if(!J) return;
-  const who=NET.claims.get(J.key); if(who){ flash(who+' is already flying the '+J.name,2.5); return; }
   if(PLANE&&PLANE!==J){ resetSuspension(null); applySuspension(PLANE); }    // the jet you left settles back to neutral
   PLANE=J; currentJet=J.key; attachTaxiLight(J); J.velRef=P.vel; rearm(J); CMB.lock=null;
   if(ARMED&&!JETS[J.key].arm) flash('No weapons fitted to this jet',2.5);
@@ -2186,9 +2185,10 @@ function updateNet(dt){
     if(r.tag&&r.tagAway!==!!r.away){ r.tagAway=!!r.away; scene.remove(r.tag); r.tag.material.map.dispose(); r.tag=nameTag(r.n+(r.away?' (away)':'')); scene.add(r.tag); }
     if(r.tag){ r.tag.visible=r.av.visible||!!jetOn; r.tag.position.copy(r.shown); r.tag.position.y+=r.av.visible?2.4:5.5; }
   }
-  // a jet someone else is flying leaves its hangar; mine stays visible while I'm in it
+  // each player has their own parked hangar jets locally — someone else flying the same type doesn't
+  // take yours away, it's a separate jet rendered as their own remote model
   for(const k in HJ){ const J=HJ[k], mine=J===PLANE&&(MODE==='flight'||MODE==='boarding');
-    J.obj.visible=mine||(!(J===PLANE&&MODE==='crashed')&&!NET.claims.has(k)); }
+    J.obj.visible=mine||!(J===PLANE&&MODE==='crashed'); }
   NET.radarT=(NET.radarT||0)-dt; if(NET.radarT<=0){ NET.radarT=0.1; drawRadar(); }
 }
 // State goes out from a timer, not from the render loop: browsers pause rendering in a background tab, which
