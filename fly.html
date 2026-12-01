@@ -71,7 +71,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v47</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v48</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -358,6 +358,7 @@ const JETS={
                            {mesh:'Object031_JF-17_0', axis:'x', angle: 1.5}, {mesh:'Object032_JF-17_0', axis:'x', angle: 1.5} ] } },
   f16:    { name:'F-16 Fighting Falcon', file:'models/fly/f16.glb',    fit:15.06,
             canopy:{ nodes:['F-16-canopy_1'], frameFrom:['Object_4'], closed:0, open:0.7 },             // rear-hinged bubble canopy
+            eye:[58.6,9.1],                                                                            // just ahead of the reclined seat's headrest
             exhaust:{ x:-43.4, y:0, z:[0], r:4.3 },
             surfaces:[ ...hsurf('stab',-46,-19.5, 10.3,29, -5.5,1.5, -31,-2.5),                      // all-moving stabilators (separate parts in the mesh)
                        ...hsurf('flap',-11.5,-4.5, 10.6,33, -1.5,2, -4.5,0.35),                    // flaperons
@@ -529,7 +530,12 @@ function buildJet(gltf, cfg){
   const cockpit=canopy?{ x:canopy.cx, sill:canopy.sill-jetBox.min.y, halfW:canopy.halfW }:{ x:0, sill:2.2, halfW:0.7 };
   // pilot's eye: a little aft of the canopy's middle (the seat sits under the rear half), about 0.75 m above the sill
   const eye=new THREE.Object3D(); m.add(eye);
-  if(canopy){ const S=m.scale.x; eye.position.set((canopy.cx-0.12*canopy.len)/S, (canopy.sill+Math.min(0.78,0.62*(canopy.top-canopy.sill)))/S, 0); }
+  if(cfg.eye) eye.position.set(cfg.eye[0],cfg.eye[1],0);                          // measured on the model's own seat/panel (native units)
+  else if(canopy){ const S=m.scale.x; eye.position.set((canopy.cx-0.12*canopy.len)/S, (canopy.sill+Math.min(0.78,0.62*(canopy.top-canopy.sill)))/S, 0); }
+  // from inside, the skin must render both faces (else the cockpit walls and canopy rails vanish); the HUD combiner is glass
+  m.traverse(o=>{ if(!o.isMesh||o.material.isShaderMaterial) return;
+    if(/hud/i.test(o.material.name)){ o.material.transparent=true; o.material.opacity=0.14; o.material.depthWrite=false; }
+    else if(!o.material.transparent) o.material.side=THREE.DoubleSide; });
   if(canopy) setCanopy(canopy, canopy.open);
   return { obj, holder, model:m, surf, ab, gear, canopy, cockpit, lights, name:cfg.name, baseY:holder.position.y,
            chuteAt, chuteN:cfg.chutes||1, chutes:[], velRef:null, eye };
