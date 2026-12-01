@@ -41,6 +41,7 @@
   #wpn b{ color:#ff7a7a; }
   #tgpbtn{ position:fixed; z-index:12; left:50%; bottom:58px; transform:translateX(-50%); cursor:pointer; padding:9px 22px; border-radius:9px; font:700 15px/1 'Rajdhani',sans-serif; letter-spacing:.12em; color:#cfe4ff; background:rgba(8,16,24,.6); border:1px solid rgba(143,240,192,.45); }
   #tgpbtn[aria-pressed="true"]{ color:#06121a; background:#8ff0c0; }
+  #todbtn{ position:fixed; z-index:12; right:14px; bottom:14px; cursor:pointer; padding:7px 16px; border-radius:9px; font:700 13px/1 'Rajdhani',sans-serif; letter-spacing:.1em; color:#ffd9b0; background:rgba(8,16,24,.55); border:1px solid rgba(255,170,110,.4); }
   #tgpx{ position:fixed; z-index:9; pointer-events:none; transform:translate(-50%,-50%); font:700 30px/1 Arial,sans-serif; color:#8ff0c0; text-shadow:0 0 6px rgba(0,0,0,.6); }
   #tgpx.lk{ color:#ff5a5a; }
   #radar{ position:fixed; right:12px; top:44px; z-index:11; pointer-events:none; width:190px; height:190px; }
@@ -79,13 +80,14 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v74</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v76</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
 <div id="tbox" hidden><span></span></div>
 <div id="wpn" hidden></div>
 <button id="tgpbtn" type="button" hidden>TGP</button>
+<button id="todbtn" type="button">DUSK</button>
 <div id="tgpx" hidden>✕</div>
 <canvas id="radar" width="190" height="190" hidden></canvas>
 
@@ -174,9 +176,12 @@ const TUNE={
 const renderer=new THREE.WebGLRenderer({ canvas:$('c'), antialias:true, powerPreference:'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight);
 const scene=new THREE.Scene();
-const FOG=0xaac3d6; scene.fog=new THREE.Fog(FOG,1800,17500);
+let FOG=0xaac3d6; scene.fog=new THREE.Fog(FOG,1800,17500);
 const camera=new THREE.PerspectiveCamera(62, innerWidth/innerHeight, 0.3, 42000);
-scene.add(new THREE.HemisphereLight(0xd4e8ff,0x46563a,0.85));
+const hemi=new THREE.HemisphereLight(0xd4e8ff,0x46563a,0.85); scene.add(hemi);
+const TOD={ day:{ fog:0xaac3d6, hemiSky:0xd4e8ff, hemiGnd:0x46563a, hemiI:0.85, sunCol:0xfff0d4, sunI:1.0, sunDir:[-0.45,1,0.35], skyTop:0x2b64a8, skyBot:0xaac3d6 },
+            dusk:{ fog:0x5a3a52, hemiSky:0xffb37a, hemiGnd:0x3a2440, hemiI:0.62, sunCol:0xff8a4a, sunI:1.25, sunDir:[-0.92,0.16,0.28], skyTop:0x3a2a63, skyBot:0xff7a4a } };
+let todMode=localStorage.getItem('dustyard.tod')||'day';
 // sky reflections: the jets' metal/paint shaders need something to reflect, or metal renders near-black
 { const c=document.createElement('canvas'); c.width=256; c.height=128; const g=c.getContext('2d'), gr=g.createLinearGradient(0,0,0,128);
   gr.addColorStop(0,'#5d93c9'); gr.addColorStop(0.42,'#a9c7e0'); gr.addColorStop(0.5,'#e4ecf1'); gr.addColorStop(0.53,'#8d9474'); gr.addColorStop(1,'#4d5640');
@@ -186,7 +191,7 @@ scene.add(new THREE.HemisphereLight(0xd4e8ff,0x46563a,0.85));
 const sun=new THREE.DirectionalLight(0xfff0d4,1.0); sun.position.set(-0.45,1,0.35).multiplyScalar(10000); scene.add(sun);
 // real-time shadows: one sun shadow map that follows whatever you're looking at (jet, pilot on foot, the hangars)
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-const SUN_DIR=new V3(-0.45,1,0.35).normalize();
+let SUN_DIR=new V3(-0.45,1,0.35).normalize();
 sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.04;
 scene.add(sun.target);
 const _sf=new V3(); let shadowHalf=0, shadowFar=0;
@@ -209,13 +214,23 @@ function updateLights(t){
   for(const k in HJ) navLightsFX(HJ[k], HJ[k]===PLANE&&live, t);
   taxiLight.intensity=(MODE==='flight'&&engineOn&&gearDown())?3.2:0;
 }
+function setTimeOfDay(mode){
+  const T=TOD[mode]; if(!T) return; todMode=mode; localStorage.setItem('dustyard.tod',mode);
+  FOG=T.fog; scene.fog.color.setHex(T.fog);
+  hemi.color.setHex(T.hemiSky); hemi.groundColor.setHex(T.hemiGnd); hemi.intensity=T.hemiI;
+  sun.color.setHex(T.sunCol); sun.intensity=T.sunI;
+  SUN_DIR=new V3(T.sunDir[0],T.sunDir[1],T.sunDir[2]).normalize();
+  if(window.__skyMat){ window.__skyMat.uniforms.top.value.setHex(T.skyTop); window.__skyMat.uniforms.bottom.value.setHex(T.skyBot); }
+  const b=$('todbtn'); if(b) b.textContent=mode==='dusk'?'DAY':'DUSK';
+}
 {
-  const sky=new THREE.Mesh(new THREE.SphereGeometry(30000,32,16), new THREE.ShaderMaterial({
+  var sky=new THREE.Mesh(new THREE.SphereGeometry(30000,32,16), new THREE.ShaderMaterial({
     side:THREE.BackSide, depthWrite:false, fog:false,
     uniforms:{ top:{value:new THREE.Color(0x2b64a8)}, bottom:{value:new THREE.Color(FOG)} },
     vertexShader:'varying vec3 vP;void main(){vP=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
     fragmentShader:'uniform vec3 top;uniform vec3 bottom;varying vec3 vP;void main(){float h=clamp(vP.y,0.0,1.0);gl_FragColor=vec4(mix(bottom,top,pow(h,0.5)),1.0);}'
   }));
+  window.__skyMat=sky.material;
   sky.renderOrder=-1; sky.frustumCulled=false; scene.add(sky);
   sky.onBeforeRender=(r,sc,cam)=>{ sky.position.copy(cam.position); sky.updateMatrixWorld(); };   // the dome travels with the camera: no black sky far from the airfield
 }
@@ -1275,6 +1290,7 @@ function flight(dt){
     if(ad>25&&pr>0) pr*=Math.max(0,1-(ad-25)/4);                    // AoA limiter
     if(ad>27) pr-=(ad-27)*0.05;
     const rr=ctrl.roll*4.0*auth+storeRollBias(PLANE)*auth, yr=ctrl.yaw*0.45*auth+beta*2.0;
+    if(PLANE&&!PLANE.trimAck&&Math.abs(kr)>0.05) PLANE.trimAck=true;   // your first correction on the stick clears the imbalance — no need to keep holding it
     _dq.setFromEuler(_ee.set(pr*dt,-yr*dt,-rr*dt,'XYZ')); P.quat.multiply(_dq).normalize();  // body-axis rotation
   }
   axes();
@@ -1719,13 +1735,13 @@ function mountStores(J){
   applyStores(J);
 }
 function applyStores(J){ if(J&&J.stores) for(const s of J.stores) s.mesh.visible=!!J.armed&&s.on; }
-const STORE_W={ aim9:0.22, jdam:2.0 };                              // tonnes-ish, just for the roll-trim imbalance below
-function storeRollBias(J){                                         // + = heavier on the right, so it rolls right (and vice versa) until trimmed out with the stick
-  if(!J||!J.stores) return 0; let b=0;
+const STORE_W={ aim9:0.22, jdam:2.0 };                              // tonnes-ish, just for the roll-trim kick below
+function storeRollBias(J){                                         // + = heavier on the right, so it rolls right (and vice versa) — a one-off kick, not a standing force
+  if(!J||!J.stores||J.trimAck) return 0; let b=0;
   for(const s of J.stores) if(s.on) b+=(STORE_W[s.w]||0)*s.side;
-  return clamp(b*0.05,-0.22,0.22);
+  return clamp(b*0.16,-0.5,0.5);
 }
-function rearm(J){ if(!J) return; J.armed=ARMED&&!!JETS[J.key].arm; if(J.stores) J.stores.forEach(s=>s.on=true); applyStores(J); }
+function rearm(J){ if(!J) return; J.armed=ARMED&&!!JETS[J.key].arm; if(J.stores) J.stores.forEach(s=>s.on=true); J.trimAck=true; applyStores(J); }
 function storeMask(J){ if(!J||!J.armed||!J.stores) return 0; let m=0; J.stores.forEach((s,i)=>{ if(s.on) m|=1<<i; }); return m; }
 function setArmed(v){ ARMED=v; try{ localStorage.setItem('dustyard.armed',v?'1':'0'); }catch(e){} const b=$('armbtn'); if(b) b.setAttribute('aria-pressed',v?'true':'false');
   for(const k in HJ) if(HJ[k]!==PLANE||MODE==='menu'||MODE==='ground') rearm(HJ[k]); }
@@ -1939,7 +1955,7 @@ function dropJDAM(){
   if(MODE!=='flight'||!PLANE) return;
   if(!TGP.locked){ flash('Lock a ground point first: move the X with the arrows, then T',2.2); return; }
   const st=PLANE.stores&&PLANE.stores.find(s=>s.w==='jdam'&&s.on); if(!st){ flash('No JDAMs left',1.6); return; }
-  st.on=false; st.mesh.visible=false;
+  st.on=false; st.mesh.visible=false; PLANE.trimAck=false;
   const p=st.mesh.getWorldPosition(new V3()), v=P.vel.clone(), id=NET.id+'-b'+(++TGP.bid), rg=bombRange();
   releaseBomb({ id, local:true, p, v, tgt:TGP.aim.clone() });
   netEvent('bomb',{ id, p:[r2(p.x),r2(p.y),r2(p.z)], v:[r2(v.x),r2(v.y),r2(v.z)], t:[r2(TGP.aim.x),r2(TGP.aim.y),r2(TGP.aim.z)] });
@@ -2040,6 +2056,8 @@ function tgpInset(){                            // outside the cockpit: the pod 
 }
 { const b=$('tgpbtn'); if(b) b.addEventListener('click',e=>{ e.stopPropagation(); tgpToggle(); b.blur(); });
   addEventListener('wheel',e=>{ if(!TGP.on) return; e.preventDefault(); TGP.zoom=clamp(TGP.zoom*(e.deltaY>0?1.12:0.89),60,2600); },{ passive:false }); }
+setTimeOfDay(todMode);
+{ const b=$('todbtn'); if(b) b.addEventListener('click',e=>{ e.stopPropagation(); setTimeOfDay(todMode==='dusk'?'day':'dusk'); b.blur(); }); }
 
 // ---------- online: one shared airbase (Supabase Realtime broadcast + presence, same backend as Drift) ----------
 // Each client broadcasts its state ~10x/s. A jet someone is flying is "claimed": everyone else's parked
