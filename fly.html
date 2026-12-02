@@ -1876,46 +1876,53 @@ function stepRollout(st, J, dt){
   J.obj.position.y=st.td.y;
   return st.v<=c.vEnd+0.01;
 }
-// ---- touchdown tyre smoke caught in the wing's vortex ----
-// Each puff is born at a main-gear tyre and left behind in the air (the jet rolls on). The wing's lift makes
-// the air under it flow OUTWARD toward the tip, curl UP around the tip and back over the top — the wingtip
-// vortex. So every puff orbits a vortex core near the wingtip on its side (outboard under the wing, then up
-// past the tip), spiralling inward and swelling as it goes, and fades away once it has rolled up past the tip.
+// ---- touchdown tyre smoke rolled up by the wingtip vortices ----
+// Like the real photos: the smoke doesn't just puff — the wing's trailing vortex on each side sweeps it up
+// into a big spiral ring that hangs over the runway behind the jet, slowly turning and fading.
+// Physics used (Lamb–Oseen vortex): angular speed ω(r) = Γ/(2πr²)·(1−e^(−r²/rc²)) — fastest just outside the
+// core, much slower far out. That shear is what winds a blob of smoke into spiral ARMS. Each puff is also pulled
+// in toward the ring radius (entrainment), and the vortex itself drifts outboard and sinks a little near the
+// ground (ground effect). Each side is mirrored: under the wing the flow goes outboard, then up round the tip.
 const TSMOKE=[];
 function emitTireSmoke(J, sc, v, k){
-  const P=J.obj.position;
-  for(const side of [-1,1]) for(let i=0;i<sc.puffs;i++){
-    if(Math.random()>0.35+0.65*k) continue;                                 // heavy at the first instant, thinning out
-    const cx=P.x+side*sc.halfSpan*0.82, cy=RWTOP+sc.wingY*0.8;            // vortex core: just inboard of the tip, at wing height
-    const gx=P.x+side*sc.gearX+(Math.random()-0.5)*sc.size*0.4, gy=RWTOP+0.4;
-    const u=side*(gx-cx), w=gy-cy;                                          // local frame: u = outboard, w = up
-    const sp=new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:0xdcdcdc, transparent:true, opacity:0, depthWrite:false }));
-    sp.position.set(gx, gy, P.z+sc.gearZ+(Math.random()-0.5)*2);
+  const P=J.obj.position, rc=sc.rc, G=sc.spin*2*Math.PI*rc*rc/0.632;     // circulation set so the core turns `spin` rad/s
+  const n=Math.round(sc.puffs*(0.4+0.6*k));                              // heavy at the first instant, thinning out
+  for(const side of [-1,1]) for(let i=0;i<n;i++){
+    const cx=P.x+side*sc.halfSpan*0.8, cy=RWTOP+Math.max(sc.wingY, rc*1.1);   // vortex core: just inboard of the tip
+    // smoke from the tyre, already partly swept outboard along the ground under the wing
+    const f=Math.pow(Math.random(),1.6)*0.75;
+    const gx=P.x+side*(sc.gearX+(sc.halfSpan*0.8-sc.gearX)*f), gy=RWTOP+0.25+Math.random()*sc.rc*0.25;
+    const u=side*(gx-cx), w=gy-cy;
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:0xd4d9de, transparent:true, opacity:0, depthWrite:false }));
+    sp.position.set(gx, gy, P.z+sc.gearZ+(Math.random()-0.5)*sc.rc*0.6);
     scene.add(sp);
-    TSMOKE.push({ s:sp, side, cx, cy, r:Math.hypot(u,w), r0:Math.hypot(u,w), a:Math.atan2(w,u), a0:Math.atan2(w,u),
-      vz:-v*0.12, t:0, life:3.2+Math.random()*1.4, size:sc.size*(0.8+Math.random()*0.5), om:1.25+Math.random()*0.35, rot:Math.random()*6 });
+    TSMOKE.push({ s:sp, side, cx, cy, r:Math.hypot(u,w), a:Math.atan2(w,u), G, rc,
+      rT:rc*(0.55+Math.random()*0.9),                                     // the ring radius this puff settles onto
+      drift:sc.rc*0.12, vz:-v*0.08, t:0, life:4.5+Math.random()*2.5, size:sc.size*(0.7+Math.random()*0.6), rot:Math.random()*6 });
   }
 }
 function updateTireSmoke(dt){
   for(let i=TSMOKE.length-1;i>=0;i--){
     const p=TSMOKE[i]; p.t+=dt;
-    p.a+=p.om*dt*(1+0.6*(1-p.r/p.r0));                    // spins faster as it's drawn in toward the core
-    p.r=Math.max(p.r0*0.35, p.r-p.r0*0.16*dt);            // spiral inward → visible circling
+    const r2=Math.max(p.r*p.r,0.01);
+    const om=p.G/(2*Math.PI*r2)*(1-Math.exp(-r2/(p.rc*p.rc)));            // Lamb–Oseen angular speed
+    p.a+=om*dt*(1-0.5*smoothT(1.5,p.life,p.t));                           // vortex decays as it ages
+    p.r+=-(p.r-p.rT)*1.1*dt;                                              // entrained in toward its ring radius
+    p.cx+=p.side*p.drift*dt; p.cy=Math.max(RWTOP+p.rc*0.9, p.cy-0.15*dt);  // ground effect: drifts outboard, sinks slightly
+    p.vz*=Math.exp(-1.5*dt);
     const u=p.r*Math.cos(p.a), w=p.r*Math.sin(p.a);
-    p.vz*=Math.exp(-1.2*dt);                              // dragged a little along by the jet, then hangs in the air
-    p.s.position.set(p.cx+p.side*u, Math.max(RWTOP+0.3, p.cy+w), p.s.position.z+p.vz*dt);
-    const past=p.a-p.a0, aboveTip=smoothT(Math.PI*0.95, Math.PI*1.35, past);   // rolled up and over the tip → gone
-    const fadeIn=smoothT(0,0.12,p.t), life=1-smoothT(p.life*0.6,p.life,p.t);
-    p.s.material.opacity=0.7*fadeIn*life*(1-aboveTip);
-    const sz=p.size*(1+p.t*1.6); p.s.scale.set(sz,sz,1);
-    p.s.material.rotation=p.rot+p.t*0.4;
-    if(p.t>=p.life||aboveTip>=1){ scene.remove(p.s); p.s.material.dispose(); TSMOKE.splice(i,1); }
+    p.s.position.set(p.cx+p.side*u, Math.max(RWTOP+0.2, p.cy+w), p.s.position.z+p.vz*dt);
+    const fadeIn=smoothT(0,0.15,p.t), fade=1-smoothT(p.life*0.45,p.life,p.t);
+    p.s.material.opacity=0.32*fadeIn*fade;
+    const sz=p.size*(1+p.t*0.7); p.s.scale.set(sz,sz,1);
+    p.s.material.rotation=p.rot+p.t*0.5;
+    if(p.t>=p.life){ scene.remove(p.s); p.s.material.dispose(); TSMOKE.splice(i,1); }
   }
 }
 const AIRLINER={ J:null, t:0, phase:'none', td:new V3(RWX,RWTOP,RW_TD_Z), snd:null, tp:0, squat:0, squatV:0 };
 const AIRLINER_CFG={ dist:3400, vApp:145*KT, vTd:138*KT, flareH:14, pApp:0.035, pFlare:0.085,
   tY:1.4, tX:2.2, tRoll:0.035, tPitch:0.007, tYaw:0.008, decel:2.3, vEnd:6,
-  smoke:{ gearX:4.8, gearZ:2, halfSpan:30, wingY:5.5, size:3.2, puffs:3, dur:0.9 } };
+  smoke:{ gearX:4.8, gearZ:2, halfSpan:30, wingY:5.5, rc:5.5, spin:3.2, size:1.8, puffs:6, dur:1.0 } };
 function spawnAirliner(){
   loadGLB(JETS.boeing.file).then(g=>{
     const J=buildJet(g,JETS.boeing); deployBoeingGear(J,g);
@@ -1946,7 +1953,7 @@ function updateAirliner(dt){
 const F16LAND={ J:null, t:0, phase:'none', td:new V3(RWX,RWTOP,RW_TD_Z), snd:null, tp:0, chuteOn:false, squat:0, squatV:0 };
 const F16LAND_CFG={ dist:2400, vApp:138*KT, vTd:130*KT, flareH:9, pApp:0.05, pFlare:0.11,
   tY:1.8, tX:2.6, tRoll:0.06, tPitch:0.012, tYaw:0.01, decel:3.0, vEnd:8,
-  smoke:{ gearX:1.2, gearZ:1, halfSpan:4.8, wingY:1.9, size:1.1, puffs:2, dur:0.6 } };
+  smoke:{ gearX:1.2, gearZ:1, halfSpan:4.8, wingY:1.9, rc:1.6, spin:4.5, size:0.55, puffs:4, dur:0.7 } };
 function spawnF16Lander(){
   loadGLB(JETS.f16.file).then(g=>{
     const J=buildJet(g,JETS.f16);
