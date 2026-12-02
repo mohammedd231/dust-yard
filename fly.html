@@ -1091,6 +1091,22 @@ function initAudio(){
   const lfo=AC.createOscillator(); lfo.frequency.value=4.7; const lfoG=gain(7); lfo.connect(lfoG); lfoG.connect(w1.frequency); lfoG.connect(w2.frequency);
   w1.start(); w2.start(); lfo.start();
   eng={ master, rumF, rumG, roarF, roarG, hissG, abG, crG, wiF, wiG, w1, w2, whG };
+  // Real F-16 engine sounds (from a recording of an actual F-16 start), replacing the old two-tone synth whine:
+  //  · f16_engine_start.mp3 — the start-up (jet fuel starter whine, then the engine spooling up), played once
+  //    when the canopy has closed over you;
+  //  · f16_engine_loop.wav  — a seamless loop of the running engine tone from the end of that recording, which
+  //    takes over as the start finishes and rises/falls in pitch with RPM. Both kept fairly quiet in the mix.
+  eng.startG=gain(0.34); eng.startG.connect(master);
+  eng.loopG=gain(0); eng.loopG.connect(master);
+  const dec=url=>fetch(url).then(r=>r.arrayBuffer()).then(b=>AC.decodeAudioData(b));
+  dec('models/fly/sfx/f16_engine_start.mp3').then(b=>{ eng.startBuf=b; }).catch(()=>{});
+  dec('models/fly/sfx/f16_engine_loop.wav').then(b=>{ const s=AC.createBufferSource(); s.buffer=b; s.loop=true; s.connect(eng.loopG); s.start(); eng.loopSrc=s; }).catch(()=>{});
+}
+function playEngineStart(){
+  if(!eng||!eng.startBuf) return;
+  try{ if(eng.startSrc) eng.startSrc.stop(); }catch(e){}
+  const s=AC.createBufferSource(); s.buffer=eng.startBuf; s.connect(eng.startG); s.start();
+  eng.startSrc=s; eng.startT=AC.currentTime; eng.startDur=eng.startBuf.duration; s.onended=()=>{ if(eng.startSrc===s) eng.startSrc=null; };
 }
 function updateAudio(){
   if(!eng) return; if(AC.state==='suspended') AC.resume();
@@ -1102,7 +1118,11 @@ function updateAudio(){
   S(eng.roarF.frequency, 300+rpm*rpm*1100); S(eng.roarG.gain, Math.pow(rpm,2.2)*(cock?0.25:0.6));
   S(eng.hissG.gain, Math.pow(rpm,2)*(cock?0.015:0.06));
   const wf=420+rpm*3100; S(eng.w1.frequency,wf); S(eng.w2.frequency,wf*1.498);
-  S(eng.whG.gain, rpm>0.02?(cock?0.05:0.028)*(0.5+rpm):0);
+  S(eng.whG.gain, 0);                                                     // old synth whine (sounded like a siren) — off
+  if(!live&&eng.startSrc){ try{ eng.startSrc.stop(); }catch(e){} eng.startSrc=null; }
+  const since=eng.startT!=null?t-eng.startT:1e9, stK=since<eng.startDur?smoothT(eng.startDur-2.5,eng.startDur-0.3,since):1;  // loop fades in as the start clip ends
+  if(eng.loopG) S(eng.loopG.gain, rpm>0.02?(cock?0.09:0.06)*(0.6+rpm)*stK:0, 0.15);
+  if(eng.loopSrc) S(eng.loopSrc.playbackRate, 0.82+0.6*rpm, 0.3);       // real engine tone follows RPM
   S(eng.abG.gain, ab*(cock?0.5:1.1), 0.06);
   eng.crG.gain.setValueAtTime(ab>0?(Math.random()<0.3?ab*(0.2+Math.random()*0.5):ab*0.03):0, t);
   S(eng.wiF.frequency, 450+spd*8);         S(eng.wiG.gain, clamp(spd/260,0,1)*(cock?0.08:0.18));
@@ -1697,7 +1717,7 @@ function board(J){
   // you're in the seat: cockpit view, canopy comes down over you, then the avionics boot
   CAM.mode=1; resetLook(); CAM.hp=0.12; if(J.ck) J.ck.boot=performance.now()+1500;
   flash('Canopy closing…',2.6);
-  animCanopy(J.canopy?J.canopy.closed:0, ()=>{ MODE='flight'; $('hud').hidden=false;
+  animCanopy(J.canopy?J.canopy.closed:0, ()=>{ MODE='flight'; $('hud').hidden=false; playEngineStart();   // canopy shut → real F-16 start-up sound
     flash('Avionics starting… a touch of Shift to taxi, A/D to steer along the yellow line · C for the outside view',7); }, 3200);
 }
 // ---- crash: fireball + smoke, then the mishap card ----
