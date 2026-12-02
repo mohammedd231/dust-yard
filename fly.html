@@ -1114,7 +1114,8 @@ function loadLandingSounds(){
   initAudio(); if(!AC) return;
   const get=(kind,url)=>{ if(LAND_BUF[kind]||LAND_BUF.loading[kind]) return;
     LAND_BUF.loading[kind]=fetch(url).then(r=>r.arrayBuffer()).then(b=>AC.decodeAudioData(b)).then(buf=>{ LAND_BUF[kind]=buf; }).catch(()=>{}); };
-  get('heavy','models/fly/sfx/boeing_landing.mp3'); get('light','models/fly/sfx/f16_landing.mp3');
+  get('light','models/fly/sfx/f16_landing.mp3');   // real F-16 landing (from the video); the 787 is synthesized —
+  // boeing_landing.mp3 turned out to be that same F-16 recording, so it isn't used for the airliner
 }
 // Landing sound for the scripted background arrivals — played like the real thing, not a looping track:
 //  • far out on final you hear a synthesized distant jet (low rumble + fan whine), muffled by distance
@@ -1124,7 +1125,7 @@ function loadLandingSounds(){
 //  • the recorded clip is played ONCE, started so its loudest moment (the touchdown roar) lines up with the
 //    actual touchdown; the synth crossfades under it, and comes back afterwards spooling down with the rollout.
 //  • everything is positioned in 3D on the jet, so it's loud when it reaches you and fades as it rolls away.
-const LAND_CLIP={ heavy:{ peak:6.5, ref:140, gain:1.3 }, light:{ peak:14, ref:70, gain:1.05 } };
+const LAND_CLIP={ heavy:{ peak:6.5, ref:140, gain:1.3 }, light:{ peak:5.75, ref:70, gain:1.05 } };
 function makeLandingSound(kind){
   initAudio(); if(!AC) return null;
   const C=LAND_CLIP[kind], heavy=kind==='heavy';
@@ -1142,8 +1143,27 @@ function makeLandingSound(kind){
   const o=AC.createOscillator(); o.type='sawtooth'; o.frequency.value=heavy?1350:2700;   // fan / compressor whine
   const of=AC.createBiquadFilter(); of.type='bandpass'; of.frequency.value=o.frequency.value; of.Q.value=10; add(o,of,heavy?0.05:0.07);
   const clipG=AC.createGain(); clipG.gain.value=0; clipG.connect(master);
+  // F-16 engine whistle, rebuilt from the measured spectrum of the real landing video: a 1654 Hz fan tone with
+  // sidebands every ~302 Hz (1343 / 1956 / 2256 / 2544 / 2711 Hz) plus a little breathy noise round the main tone.
+  // Source pitch 1347 Hz — the approach Doppler lifts it to ≈1654 Hz by the time it's close, matching the video.
+  // It has its own path that skips the heavy air-absorption filter, so you hear it from far away, like the real thing.
+  let wh=null;
+  if(!heavy){
+    const bus=AC.createGain(); bus.gain.value=0.6; bus.connect(master);
+    const wd=AC.createDelay(20); const wf=AC.createBiquadFilter(); wf.type='lowpass'; wf.frequency.value=9000;
+    const wg=AC.createGain(); wg.gain.value=0; bus.disconnect(); bus.connect(wd); wd.connect(wf); wf.connect(wg); wg.connect(panner);
+    wg.gain.setTargetAtTime(1, AC.currentTime, 1.5);
+    const f0=1347, oscs=[];
+    for(const [k,db] of [[-1,-17],[0,0],[1,-4],[2,-17],[3,-12],[3.55,-15]]){
+      const os=AC.createOscillator(); os.type='sine'; const base=f0+k*302*f0/1654; os.frequency.value=base;
+      const g=AC.createGain(); g.gain.value=0.22*Math.pow(10,db/20); os.connect(g); g.connect(bus); os.start(); oscs.push([os,base]); }
+    const br=AC.createBufferSource(); br.buffer=noiseBuf(false); br.loop=true;
+    const bf=AC.createBiquadFilter(); bf.type='bandpass'; bf.frequency.value=f0; bf.Q.value=33;
+    const bg=AC.createGain(); bg.gain.value=4.4*0.22; br.connect(bf); bf.connect(bg); bg.connect(bus); br.start();
+    wh={ bus, wd, wf, wg, oscs, bf, br };
+  }
   master.gain.setTargetAtTime(1, AC.currentTime, 1.5);
-  return { kind, C, heavy, panner, air, delay, master, synth, clipG, srcs:[n,h,o], fan:o, fanF:of, clip:null, clipOn:false, init:false };
+  return { kind, C, heavy, panner, air, delay, master, synth, clipG, srcs:[n,h,o], fan:o, fanF:of, clip:null, clipOn:false, init:false, wh };
 }
 // ttd: seconds until touchdown (approach), 0 after; spdK: engine/speed level 0..1
 function updateLandingSound(snd, pos, ttd, spdK){
@@ -1151,8 +1171,8 @@ function updateLandingSound(snd, pos, ttd, spdK){
   if(p.positionX){ p.positionX.setTargetAtTime(pos.x,now,0.05); p.positionY.setTargetAtTime(pos.y,now,0.05); p.positionZ.setTargetAtTime(pos.z,now,0.05); }
   else p.setPosition(pos.x,pos.y,pos.z);
   const dist=pos.distanceTo(camera.position), dly=Math.min(19.5, dist/343);
-  if(!snd.init){ snd.delay.delayTime.setValueAtTime(dly,now); snd.init=true; }
-  else snd.delay.delayTime.setTargetAtTime(dly, now, 0.3);                               // sound travel time → Doppler
+  if(!snd.init){ snd.delay.delayTime.setValueAtTime(dly,now); if(snd.wh) snd.wh.wd.delayTime.setValueAtTime(dly,now); snd.init=true; }
+  else { snd.delay.delayTime.setTargetAtTime(dly, now, 0.3); if(snd.wh) snd.wh.wd.delayTime.setTargetAtTime(dly, now, 0.3); }   // sound travel time → Doppler
   snd.air.frequency.setTargetAtTime(clamp(20000*Math.exp(-dist/650), 450, 16000), now, 0.25);   // air absorption
   snd.fan.frequency.setTargetAtTime((snd.heavy?1350:2700)*(0.55+0.45*spdK), now, 0.4);       // spools down on the roll
   snd.fanF.frequency.setTargetAtTime((snd.heavy?1350:2700)*(0.55+0.45*spdK), now, 0.4);
@@ -1165,6 +1185,10 @@ function updateLandingSound(snd, pos, ttd, spdK){
   }
   if(snd.clip && !snd.clipOn) snd.clipG.gain.setTargetAtTime(0, now, 0.5);
   snd.synth.gain.setTargetAtTime((snd.clipOn?0.12:0.6)*(0.25+0.75*spdK), now, 0.7);   // synth carries it before/after the clip
+  if(snd.wh){ const W=snd.wh, sp=0.85+0.15*spdK;                                       // whistle: under the real clip, spools down on the roll
+    W.bus.gain.setTargetAtTime((snd.clipOn?0.12:0.6)*(0.4+0.6*spdK), now, 0.7);
+    W.wf.frequency.setTargetAtTime(clamp(20000*Math.exp(-dist/2500), 2500, 16000), now, 0.25);   // much gentler air loss → carries far
+    for(const [os,base] of W.oscs) os.frequency.setTargetAtTime(base*sp, now, 0.5); W.bf.frequency.setTargetAtTime(1347*sp, now, 0.5); }
 }
 function setLandingSoundPos(snd,pos){ updateLandingSound(snd,pos,null,1); }
 function touchdownChirp(snd){                                                          // short tyre screech at the moment the mains hit
@@ -1178,7 +1202,8 @@ function stopLandingSound(snd){
   if(!snd||!AC) return; try{
     const wait=snd.delay.delayTime.value;                                              // the last of it is still travelling to you
     snd.master.gain.setTargetAtTime(0, AC.currentTime+wait, 1.2);
-    setTimeout(()=>{ try{ snd.srcs.forEach(x=>x.stop()); if(snd.clip&&snd.clip.stop) snd.clip.stop(); snd.panner.disconnect(); }catch(e){} }, (wait+6)*1000);
+    if(snd.wh) snd.wh.wg.gain.setTargetAtTime(0, AC.currentTime+wait, 1.2);
+    setTimeout(()=>{ try{ snd.srcs.forEach(x=>x.stop()); if(snd.wh){ snd.wh.oscs.forEach(([x])=>x.stop()); snd.wh.br.stop(); } if(snd.clip&&snd.clip.stop) snd.clip.stop(); snd.panner.disconnect(); }catch(e){} }, (wait+6)*1000);
   }catch(e){}
 }
 function updateAudioListener(){
@@ -1884,16 +1909,26 @@ function turbN(t,s){                                    // smooth, wave-like val
   return Math.sin(t*0.23+s)*0.42 + Math.sin(t*0.41+s*1.7)*0.33 + Math.sin(t*0.67+s*2.9)*0.25;   // (periods ≈ 9–27 s, no sharp chop)
 }
 function flareCurve(u){ return 0.27*u + 1.46*u*u - 0.73*u*u*u; }   // f(0)=0, f'(0)=0.27 (soft touchdown), f(1)=1, f'(1)=1 (matches glideslope)
+// Optional float (F-16): after the flare the jet holds ~floatH above the runway, nose up, in ground effect for
+// about 2 s, then sinks the last bit smoothly onto the mains. Distance profile (d = distance to touchdown):
+//   glideslope → flare (quadratic: glideslope slope → level at floatH) → float h = floatH·(1−(1−u)³), u = d/floatD
+//   (nearly level for the first ~2 s, then a soft ~1 m/s settle onto the wheels).
 function initApproach(st, cfg){
   st.cfg=cfg; st.d=cfg.dist; st.v=cfg.vApp; st.seed=Math.random()*100; st.tt=0;
-  st.flareD=cfg.flareH/GS_TAN; st.cloudT=0; st.vacc=0; st.passId=Math.random();
+  st.flareD=cfg.flareH/GS_TAN;
+  if(cfg.floatH){ st.floatD=cfg.vTd*cfg.floatT; st.flareL=2*(cfg.flareH-cfg.floatH)/GS_TAN; st.flareD=st.floatD+st.flareL; } st.cloudT=0; st.vacc=0; st.passId=Math.random();
 }
 // advances the approach; returns true at touchdown
 function stepApproach(st, J, dt){
   const c=st.cfg; st.tt+=dt;
   st.v=lerp(c.vTd, c.vApp, smoothT(0, st.flareD*2.5, st.d));                 // bleed a few knots over the threshold
   st.d=Math.max(0, st.d-st.v*dt);
-  const h = st.d>st.flareD ? st.d*GS_TAN : c.flareH*flareCurve(st.d/st.flareD);
+  let h;
+  if(c.floatH){
+    if(st.d>st.flareD) h=c.flareH+(st.d-st.flareD)*GS_TAN;                                    // on the glideslope
+    else if(st.d>st.floatD){ const q=(st.d-st.floatD)/st.flareL; h=c.floatH+(c.flareH-c.floatH)*q*q; }   // flare
+    else { const u=st.d/st.floatD; h=c.floatH*(1-Math.pow(1-u,3)); }                        // float, then settle
+  } else h = st.d>st.flareD ? st.d*GS_TAN : c.flareH*flareCurve(st.d/st.flareD);
   // turbulence: full strength out on final, fading close in (pilot holding it steady over the runway)
   const amp=0.12+0.88*smoothT(0, 700, st.d), posAmp=smoothT(0, 450, st.d), s=st.seed, t=st.tt;
   const bumpY = turbN(t, s)*c.tY*posAmp;
@@ -1903,7 +1938,8 @@ function stepApproach(st, J, dt){
   const yaw   = turbN(t*0.6, s+51)*c.tYaw*amp;
   J.obj.position.set(st.td.x+driftX, st.td.y+h+bumpY, st.td.z+st.d);
   if(c.smoke&&Math.abs(st.d-APP_CLOUD.d)<APP_CLOUD.len*0.5) emitAirVortex(st, J, c.smoke, dt);   // flying through the mist
-  const pitch=lerp(c.pApp, c.pFlare, smoothT(st.flareD, st.flareD*0.15, st.d)) + pPitch;   // nose comes UP into the flare
+  const pitch=(c.floatH ? lerp(c.pApp, c.pFlare, smoothT(st.flareD, st.floatD, st.d))+0.02*smoothT(st.floatD, 0, st.d)   // nose up, a touch more as it floats
+                       : lerp(c.pApp, c.pFlare, smoothT(st.flareD, st.flareD*0.15, st.d))) + pPitch;   // nose comes UP into the flare
   st.tp=pitch-pPitch;
   J.obj.quaternion.setFromEuler(_mEu.set(pitch, yaw, roll));
   return st.d<=0;
@@ -2065,7 +2101,7 @@ function updateAirliner(dt){
 // A second ambient arrival: an F-16 lands on the same runway about a minute after the airliner —
 // shorter final, lighter jet (gets bounced around more), drag chute on the roll, its own engine/tyre sound.
 const F16LAND={ J:null, t:0, phase:'none', td:new V3(RWX,RWTOP,RW_TD_Z), snd:null, tp:0, chuteOn:false, squat:0, squatV:0 };
-const F16LAND_CFG={ dist:2400, vApp:128*KT, vTd:120*KT, flareH:9, pApp:0.055, pFlare:0.115,
+const F16LAND_CFG={ dist:2400, vApp:128*KT, vTd:120*KT, flareH:9, floatH:1.3, floatT:3.2, pApp:0.055, pFlare:0.115,
   tY:1.1, tX:1.6, tRoll:0.04, tPitch:0.008, tYaw:0.007, decel:3.0, vEnd:8,
   smoke:{ gearX:1.2, gearZ:1, halfSpan:4.8, wingY:1.9, rc:1.6, spin:4.5, size:0.55, puffs:4, dur:0.7, airRate:80 } };
 function spawnF16Lander(){
