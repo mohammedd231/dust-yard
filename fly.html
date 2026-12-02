@@ -2164,32 +2164,45 @@ function radioNoise(dur, gainV, lo, hi){
   const g=AC.createGain(); g.gain.value=gainV; s.connect(f); f.connect(g); g.connect(AC.destination);
   s.start(now); if(dur) s.stop(now+dur); return { s, g };
 }
-function radioCall(text){
+// Pre-recorded tower calls (Windows voice, processed into real radio audio: band-limited, overdriven,
+// static + crackle, mic-key click and squelch tail all baked in). Falls back to the browser voice if a clip fails.
+const RADIO_CLIPS={};
+function loadRadioClip(name){
+  if(RADIO_CLIPS[name]||!AC) return RADIO_CLIPS[name];
+  RADIO_CLIPS[name]=fetch('models/fly/sfx/radio/'+name+'.mp3').then(r=>r.arrayBuffer()).then(b=>AC.decodeAudioData(b)).then(buf=>RADIO_CLIPS[name]=buf).catch(()=>null);
+  return RADIO_CLIPS[name];
+}
+function radioCall(text, clip){
   initAudio(); RADIO.busy=true;
-  radioNoise(0.07, 0.22, 900, 3200);                                     // mic key click
-  const bed=radioNoise(0, 0.035, 500, 3000);                             // static under the voice
   flash('📻 TOWER: '+text, Math.max(5, text.length/13));
-  const end=()=>{ if(bed){ bed.g.gain.setTargetAtTime(0,AC.currentTime,0.03); bed.s.stop(AC.currentTime+0.2); }
-    radioNoise(0.28, 0.16, 700, 3500); RADIO.busy=false; RADIO.waitT=performance.now()+1500; };
+  const end=()=>{ RADIO.busy=false; RADIO.waitT=performance.now()+1500; };
+  Promise.resolve(loadRadioClip(clip)).then(buf=>{
+    if(buf&&AC&&buf.duration){
+      const s=AC.createBufferSource(); s.buffer=buf; const g=AC.createGain(); g.gain.value=0.75;
+      s.connect(g); g.connect(AC.destination); s.onended=end; s.start(); return;
+    }
+    speakFallback(text, end);
+  });
+}
+function speakFallback(text, end){
   if(!window.speechSynthesis){ setTimeout(end, 4000); return; }
-  setTimeout(()=>{
-    const u=new SpeechSynthesisUtterance(text.replace(/36/g,'three six')); const v=pickVoice(); if(v) u.voice=v;
-    u.rate=1.08; u.pitch=0.9; u.volume=0.9; u.onend=end; u.onerror=end;
-    window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
-  }, 180);
+  const u=new SpeechSynthesisUtterance(text.replace(/36/g,'three six')); const v=pickVoice(); if(v) u.voice=v;
+  u.rate=1.08; u.pitch=0.9; u.volume=0.9; u.onend=end; u.onerror=end;
+  window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
 }
 function updateRadio(){
   const inJet=(MODE==='flight'||MODE==='boarding')&&engineOn;
   if(!inJet||RADIO.busy||performance.now()<RADIO.waitT) return;
-  const cs=currentJet==='f16'?'Viper one-one':'Dust one-one';
+  const vip=currentJet==='f16', cs=vip?'Viper one-one':'Dust one-one';
+  if(AC) ['radio_787_final_viper','radio_787_final_dust','radio_f16_cleared_land','radio_takeoff_viper','radio_takeoff_dust'].forEach(loadRadioClip);   // preload
   if(RADIO.i===0){
-    if(AIRLINER.phase==='approach'){ radioCall('All stations, Dust Yard Tower. Heavy Boeing 787 on final, runway 36. '+cs+', hold short of runway 36.'); RADIO.i=1; }
+    if(AIRLINER.phase==='approach'){ radioCall('All stations, Dust Yard Tower. Heavy Boeing 787 on final, runway 36. '+cs+', hold short of runway 36.', vip?'radio_787_final_viper':'radio_787_final_dust'); RADIO.i=1; }
     else if(AIRLINER.phase==='rollout'||AIRLINER.phase==='done') RADIO.i=1;   // missed it — skip ahead
   } else if(RADIO.i===1){
-    if(F16LAND.phase==='approach'){ radioCall('Viper two-one, Dust Yard Tower, runway 36, wind calm, cleared to land.'); RADIO.i=2; }
+    if(F16LAND.phase==='approach'){ radioCall('Viper two-one, Dust Yard Tower, runway 36, wind calm, cleared to land.', 'radio_f16_cleared_land'); RADIO.i=2; }
     else if(F16LAND.phase==='rollout'||F16LAND.phase==='done') RADIO.i=2;
   } else if(RADIO.i===2){
-    if(F16LAND.phase==='done'&&P.onGround){ radioCall(cs+', Dust Yard Tower, runway 36, wind calm, cleared for takeoff.'); RADIO.i=3; }
+    if(F16LAND.phase==='done'&&P.onGround){ radioCall(cs+', Dust Yard Tower, runway 36, wind calm, cleared for takeoff.', vip?'radio_takeoff_viper':'radio_takeoff_dust'); RADIO.i=3; }
   }
 }
 if(window.speechSynthesis) window.speechSynthesis.onvoiceschanged=()=>{ RADIO.voice=null; pickVoice(); };
