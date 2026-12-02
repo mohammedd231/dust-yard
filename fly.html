@@ -1032,21 +1032,22 @@ function addVapor(m){
 const vaporTarget=(g,alt,aoaDeg,spd)=>Math.min(1,(smoothT(4.0,7.5,g)+0.6*smoothT(13,22,aoaDeg)*smoothT(80,150,spd))*clamp(1.15-alt/7000,0.25,1));
 // wingtip vortex trails: world-space ribbons sampled every frame, fading with age
 const TR_N=56;
-function makeTrail(){ const pos=new Float32Array(TR_N*2*3), al=new Float32Array(TR_N*2), idx=[];
-  for(let i=0;i<TR_N-1;i++){ const a=i*2; idx.push(a,a+1,a+2,a+1,a+3,a+2); }
+function makeTrail(N){ N=N||TR_N; const pos=new Float32Array(N*2*3), al=new Float32Array(N*2), idx=[];
+  for(let i=0;i<N-1;i++){ const a=i*2; idx.push(a,a+1,a+2,a+1,a+3,a+2); }
   const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3)); g.setAttribute('a',new THREE.BufferAttribute(al,1)); g.setIndex(idx);
   const mat=new THREE.ShaderMaterial({ vertexShader:'attribute float a; varying float vA; '+LOGDEPTH_PARS+'void main(){ vA=a; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); '+LOGDEPTH_ADJ+'}',
     fragmentShader:'varying float vA; void main(){ gl_FragColor=vec4(0.96,0.98,1.0,vA); }', defines:LOGDEPTH_DEFINES, transparent:true, depthWrite:false, side:THREE.DoubleSide });
   const me=new THREE.Mesh(g,mat); me.frustumCulled=false; me.renderOrder=4; scene.add(me);
-  return { me, pts:[], pos, al }; }
+  return { me, pts:[], pos, al, N }; }
 const _tw=new V3(), _tr=new V3();
-function stepTrail(T, tip, right, k, ws){
-  ws=ws||1;                                          // width scale (bigger for the airliner)
-  T.pts.unshift({ p:tip.clone(), r:right.clone(), k }); if(T.pts.length>TR_N) T.pts.length=TR_N;
+function stepTrail(T, tip, right, k, ws, o){
+  ws=ws||1; o=o||{};                                 // width scale (bigger for the airliner); o: look overrides
+  const NN=T.N||TR_N, w0=o.w0||0.05, wg=o.wg||0.003, gain=o.gain||0.45, pw=o.pw||2;
+  T.pts.unshift({ p:tip.clone(), r:right.clone(), k }); if(T.pts.length>NN) T.pts.length=NN;
   const n=T.pts.length;
-  for(let i=0;i<TR_N;i++){ const q=T.pts[Math.min(i,n-1)], w=(0.05+i*0.003)*ws, f=(1-i/TR_N);
+  for(let i=0;i<NN;i++){ const q=T.pts[Math.min(i,n-1)], w=(w0+i*wg)*ws, f=(1-i/NN);
     T.pos.set([q.p.x-q.r.x*w,q.p.y-q.r.y*w,q.p.z-q.r.z*w, q.p.x+q.r.x*w,q.p.y+q.r.y*w,q.p.z+q.r.z*w], i*6);
-    const a=i<n?q.k*f*f*0.45:0; T.al[i*2]=a; T.al[i*2+1]=a; }
+    const a=i<n?Math.min(0.9,q.k*Math.pow(f,pw)*gain):0; T.al[i*2]=a; T.al[i*2+1]=a; }
   T.me.geometry.attributes.position.needsUpdate=true; T.me.geometry.attributes.a.needsUpdate=true;
 }
 function vaporFX(J, target, dt, t){
@@ -1072,10 +1073,11 @@ function landerTrails(J, target, dt, ws){
   J.tk=(J.tk||0)+(target-(J.tk||0))*Math.min(1,dt*(target>(J.tk||0)?3:1.6));
   const k=J.tk<0.01?0:J.tk;
   if(k>0||J.trails){
-    if(!J.trails) J.trails=[makeTrail(),makeTrail()];
+    if(!J.trails) J.trails=[makeTrail(240),makeTrail(240)];                     // ~4 s of flight → a ~280 m line
     _tr.set(1,0,0).applyQuaternion(J.obj.quaternion);
-    J.lights.red.getWorldPosition(_tw); stepTrail(J.trails[0],_tw,_tr,k,ws);
-    J.lights.green.getWorldPosition(_tw); stepTrail(J.trails[1],_tw,_tr,k,ws);
+    const LOOK={ w0:0.16, wg:0.0045, gain:0.75, pw:1.3 };                   // thicker and more opaque than the player's g-trails
+    J.lights.red.getWorldPosition(_tw); stepTrail(J.trails[0],_tw,_tr,k,ws,LOOK);
+    J.lights.green.getWorldPosition(_tw); stepTrail(J.trails[1],_tw,_tr,k,ws,LOOK);
     if(k===0&&J.trails[0].pts.every(q=>q.k===0)) dropTrails(J);
   }
 }
