@@ -1069,8 +1069,12 @@ function landerTrails(J, target, dt, ws){
   }
 }
 function dropTrails(J){ if(!J||!J.trails) return; J.trails.forEach(T=>{ scene.remove(T.me); T.me.geometry.dispose(); T.me.material.dispose(); }); J.trails=null; }
-function landerTrailK(st){                                   // 0.45 on final → ~1 in the flare, by nose-up pitch
-  const c=st.cfg; return 0.45+0.55*clamp((st.tp-c.pApp)/Math.max(1e-3,c.pFlare-c.pApp),0,1);
+function landerTrailK(st){
+  // off before the approach cloud; they form as the jet flies through it (wet air), then stay on all the way
+  // down, a touch stronger in the flare (more lift) — fading only after touchdown
+  const c=st.cfg, inC=APP_CLOUD.d+APP_CLOUD.len*0.5, outC=APP_CLOUD.d-APP_CLOUD.len*0.5;
+  const wet=smoothT(inC, outC, st.d);
+  return wet*(1.15+0.4*clamp((st.tp-c.pApp)/Math.max(1e-3,c.pFlare-c.pApp),0,1));
 }
 function updateVapor(dt){
   const t=performance.now()/1000;
