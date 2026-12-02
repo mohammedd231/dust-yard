@@ -1116,29 +1116,70 @@ function loadLandingSounds(){
     LAND_BUF.loading[kind]=fetch(url).then(r=>r.arrayBuffer()).then(b=>AC.decodeAudioData(b)).then(buf=>{ LAND_BUF[kind]=buf; }).catch(()=>{}); };
   get('heavy','models/fly/sfx/boeing_landing.mp3'); get('light','models/fly/sfx/f16_landing.mp3');
 }
-// Positional landing sound for a scripted background aircraft (the ambient Boeing/F-16 arrivals): the
-// real recorded clip (or, until it's loaded, a synthesized placeholder rumble) that pans and fades with
-// real 3D distance from wherever the listener (your camera) currently is, so it's loud nearby and fades out.
+// Landing sound for the scripted background arrivals — played like the real thing, not a looping track:
+//  • far out on final you hear a synthesized distant jet (low rumble + fan whine), muffled by distance
+//    (air soaks up the highs), and it only reaches you after the time sound takes to travel (dist / 343 m/s).
+//    Because that delay shrinks as the jet closes in, the pitch rises on the way in and drops as it passes —
+//    a real Doppler shift, for free.
+//  • the recorded clip is played ONCE, started so its loudest moment (the touchdown roar) lines up with the
+//    actual touchdown; the synth crossfades under it, and comes back afterwards spooling down with the rollout.
+//  • everything is positioned in 3D on the jet, so it's loud when it reaches you and fades as it rolls away.
+const LAND_CLIP={ heavy:{ peak:6.5, ref:140, gain:1.3 }, light:{ peak:14, ref:70, gain:1.05 } };
 function makeLandingSound(kind){
   initAudio(); if(!AC) return null;
+  const C=LAND_CLIP[kind], heavy=kind==='heavy';
   const panner=AC.createPanner(); panner.panningModel='HRTF'; panner.distanceModel='inverse';
-  panner.refDistance=kind==='heavy'?110:55; panner.maxDistance=5000; panner.rolloffFactor=1.15; panner.connect(AC.destination);
-  const g=AC.createGain(); g.gain.value=0; g.connect(panner);
-  const real=LAND_BUF[kind];
-  const f=AC.createBiquadFilter(); f.type='lowpass'; f.frequency.value=real?9000:(kind==='heavy'?240:420); f.Q.value=0.7; f.connect(g);
-  const s=AC.createBufferSource(); s.buffer=real||noiseBuf(kind==='heavy'); s.loop=true; s.connect(f); s.start(0,Math.random()*(real?real.duration:3));
-  g.gain.setTargetAtTime(kind==='heavy'?1.1:0.8, AC.currentTime, 1.5);
-  return { panner, gain:g, filter:f, src:s };
+  panner.refDistance=C.ref; panner.maxDistance=20000; panner.rolloffFactor=1; panner.connect(AC.destination);
+  const air=AC.createBiquadFilter(); air.type='lowpass'; air.frequency.value=800; air.Q.value=0.5; air.connect(panner);
+  const delay=AC.createDelay(20); delay.connect(air);
+  const master=AC.createGain(); master.gain.value=0; master.connect(delay);
+  const synth=AC.createGain(); synth.gain.value=0.6; synth.connect(master);
+  const add=(src,filt,g)=>{ const G=AC.createGain(); G.gain.value=g; src.connect(filt); filt.connect(G); G.connect(synth); src.start(); };
+  const n=AC.createBufferSource(); n.buffer=noiseBuf(true); n.loop=true;                 // deep engine rumble
+  const nf=AC.createBiquadFilter(); nf.type='lowpass'; nf.frequency.value=heavy?380:650; add(n,nf,heavy?0.9:0.7);
+  const h=AC.createBufferSource(); h.buffer=noiseBuf(false); h.loop=true;                // jet roar / exhaust hiss
+  const hf=AC.createBiquadFilter(); hf.type='bandpass'; hf.frequency.value=heavy?1500:2400; hf.Q.value=0.9; add(h,hf,heavy?0.16:0.3);
+  const o=AC.createOscillator(); o.type='sawtooth'; o.frequency.value=heavy?1350:2700;   // fan / compressor whine
+  const of=AC.createBiquadFilter(); of.type='bandpass'; of.frequency.value=o.frequency.value; of.Q.value=10; add(o,of,heavy?0.05:0.07);
+  const clipG=AC.createGain(); clipG.gain.value=0; clipG.connect(master);
+  master.gain.setTargetAtTime(1, AC.currentTime, 1.5);
+  return { kind, C, heavy, panner, air, delay, master, synth, clipG, srcs:[n,h,o], fan:o, fanF:of, clip:null, clipOn:false, init:false };
 }
-function setLandingSoundPos(snd,pos){
-  if(!snd||!AC) return; const p=snd.panner;
-  if(p.positionX){ p.positionX.setTargetAtTime(pos.x,AC.currentTime,0.05); p.positionY.setTargetAtTime(pos.y,AC.currentTime,0.05); p.positionZ.setTargetAtTime(pos.z,AC.currentTime,0.05); }
+// ttd: seconds until touchdown (approach), 0 after; spdK: engine/speed level 0..1
+function updateLandingSound(snd, pos, ttd, spdK){
+  if(!snd||!AC) return; const now=AC.currentTime, p=snd.panner;
+  if(p.positionX){ p.positionX.setTargetAtTime(pos.x,now,0.05); p.positionY.setTargetAtTime(pos.y,now,0.05); p.positionZ.setTargetAtTime(pos.z,now,0.05); }
   else p.setPosition(pos.x,pos.y,pos.z);
+  const dist=pos.distanceTo(camera.position), dly=Math.min(19.5, dist/343);
+  if(!snd.init){ snd.delay.delayTime.setValueAtTime(dly,now); snd.init=true; }
+  else snd.delay.delayTime.setTargetAtTime(dly, now, 0.3);                               // sound travel time → Doppler
+  snd.air.frequency.setTargetAtTime(clamp(20000*Math.exp(-dist/650), 450, 16000), now, 0.25);   // air absorption
+  snd.fan.frequency.setTargetAtTime((snd.heavy?1350:2700)*(0.55+0.45*spdK), now, 0.4);       // spools down on the roll
+  snd.fanF.frequency.setTargetAtTime((snd.heavy?1350:2700)*(0.55+0.45*spdK), now, 0.4);
+  const buf=LAND_BUF[snd.kind];
+  if(!snd.clip && buf && ttd!==null && ttd<=snd.C.peak){                                 // start the recording once
+    const s=AC.createBufferSource(); s.buffer=buf; s.loop=false; s.connect(snd.clipG);
+    const off=Math.max(0, snd.C.peak-ttd); if(off<buf.duration-0.5){ s.start(now, off);
+      s.onended=()=>{ snd.clipOn=false; }; snd.clip=s; snd.clipOn=true;
+      snd.clipG.gain.setTargetAtTime(snd.C.gain, now, 0.8); } else snd.clip=true;
+  }
+  if(snd.clip && !snd.clipOn) snd.clipG.gain.setTargetAtTime(0, now, 0.5);
+  snd.synth.gain.setTargetAtTime((snd.clipOn?0.12:0.6)*(0.25+0.75*spdK), now, 0.7);   // synth carries it before/after the clip
 }
-function touchdownChirp(snd){ if(!snd||!AC) return; snd.gain.gain.setTargetAtTime(snd.gain.gain.value*1.6,AC.currentTime,0.02); setTimeout(()=>{ if(snd.gain) snd.gain.gain.setTargetAtTime(snd.gain.gain.value/1.6,AC.currentTime,0.4); },250); }
+function setLandingSoundPos(snd,pos){ updateLandingSound(snd,pos,null,1); }
+function touchdownChirp(snd){                                                          // short tyre screech at the moment the mains hit
+  if(!snd||!AC) return; const now=AC.currentTime;
+  const s=AC.createBufferSource(); s.buffer=noiseBuf(false);
+  const f=AC.createBiquadFilter(); f.type='bandpass'; f.frequency.value=snd.heavy?900:1300; f.Q.value=2.5;
+  const g=AC.createGain(); g.gain.setValueAtTime(0,now); g.gain.linearRampToValueAtTime(snd.heavy?0.5:0.35,now+0.03); g.gain.setTargetAtTime(0,now+0.12,0.12);
+  s.connect(f); f.connect(g); g.connect(snd.master); s.start(now); s.stop(now+1.2);
+}
 function stopLandingSound(snd){
-  if(!snd||!AC) return; try{ snd.gain.gain.setTargetAtTime(0,AC.currentTime,0.6);
-    setTimeout(()=>{ try{ snd.src.stop(); snd.panner.disconnect(); }catch(e){} },1800); }catch(e){}
+  if(!snd||!AC) return; try{
+    const wait=snd.delay.delayTime.value;                                              // the last of it is still travelling to you
+    snd.master.gain.setTargetAtTime(0, AC.currentTime+wait, 1.2);
+    setTimeout(()=>{ try{ snd.srcs.forEach(x=>x.stop()); if(snd.clip&&snd.clip.stop) snd.clip.stop(); snd.panner.disconnect(); }catch(e){} }, (wait+6)*1000);
+  }catch(e){}
 }
 function updateAudioListener(){
   if(!AC) return; const l=AC.listener; const f=fwdCam(), u=camera.up;
@@ -1834,7 +1875,7 @@ function landSquat(st,J,dt){
 }
 // ---- realistic final approach shared by both ambient arrivals ----
 // Real numbers instead of a straight lerp: a 3° glideslope flown at the type's approach speed (787 ≈ 145 kt,
-// F-16 ≈ 138 kt), slowing a few knots in the flare; a cubic flare curve that starts at the glideslope's slope
+// F-16 ≈ 128 kt), slowing a few knots in the flare; a cubic flare curve that starts at the glideslope's slope
 // and ends at a gentle ~1 m/s sink at touchdown; and light turbulence (layered slow sine swells, so the jet floats and
 // sways like on gentle waves) bumping altitude, drifting it off the centreline and rocking the wings, which the "pilot" damps
 // out as it gets close to the ground so the mains still land on the centreline.
@@ -1845,7 +1886,7 @@ function turbN(t,s){                                    // smooth, wave-like val
 function flareCurve(u){ return 0.27*u + 1.46*u*u - 0.73*u*u*u; }   // f(0)=0, f'(0)=0.27 (soft touchdown), f(1)=1, f'(1)=1 (matches glideslope)
 function initApproach(st, cfg){
   st.cfg=cfg; st.d=cfg.dist; st.v=cfg.vApp; st.seed=Math.random()*100; st.tt=0;
-  st.flareD=cfg.flareH/GS_TAN; st.cloudT=0; st.vacc=0;
+  st.flareD=cfg.flareH/GS_TAN; st.cloudT=0; st.vacc=0; st.passId=Math.random();
 }
 // advances the approach; returns true at touchdown
 function stepApproach(st, J, dt){
@@ -1887,6 +1928,7 @@ function stepRollout(st, J, dt){
 const TSMOKE=[];
 function emitTireSmoke(J, sc, v, k){
   const P=J.obj.position, rc=sc.rc, G=sc.spin*2*Math.PI*rc*rc/0.632;     // circulation set so the core turns `spin` rad/s
+  if(!J.smokeT0) J.smokeT0=performance.now()/1000;                         // one clock per landing → the whole cloud fades together
   const n=Math.round(sc.puffs*(0.4+0.6*k));                              // heavy at the first instant, thinning out
   for(const side of [-1,1]) for(let i=0;i<n;i++){
     const cx=P.x+side*sc.halfSpan*0.8, cy=RWTOP+Math.max(sc.wingY, rc*1.1);   // vortex core: just inboard of the tip
@@ -1899,7 +1941,7 @@ function emitTireSmoke(J, sc, v, k){
     scene.add(sp);
     TSMOKE.push({ s:sp, side, cx, cy, r:Math.hypot(u,w), a:Math.atan2(w,u), G, rc,
       rT:rc*(0.55+Math.random()*0.9),                                     // the ring radius this puff settles onto
-      drift:sc.rc*0.12, vz:-v*0.08, t:0, op:0.22, life:4.5+Math.random()*2.5, size:sc.size*(0.7+Math.random()*0.6), rot:Math.random()*6 });
+      drift:sc.halfSpan*0.13, vz:-v*0.08, t:0, op:0.22, life:6, t0:J.smokeT0, size:sc.size*(0.7+Math.random()*0.6), rot:Math.random()*6 });
   }
 }
 function updateTireSmoke(dt){
@@ -1909,25 +1951,27 @@ function updateTireSmoke(dt){
     // cloud vortices (p.air): spin at full speed until 3 s after the jet entered the cloud, then the vortex dies
     // out and the mist FREEZES in its swirled shape for good — the cloud keeps the vortex pattern carved into it.
     // (Decay keyed to the cloud-entry time, not each puff's age, so every slice of the tube stops in phase.)
-    const live=p.air?1-smoothT(3,10,now-p.entry):1-0.5*smoothT(1.5,p.life,p.t);
+    const age=p.air?0:now-p.t0;                                            // tyre smoke: time since this jet touched down
+    const live=p.air?1-smoothT(3,10,now-p.entry):1-0.7*smoothT(1.5,5,age);
+    if(!p.air){ p.rT+=p.rc*0.4*dt*smoothT(0.6,2,age); }                   // the rings spread out as they roll outboard
     const r2=Math.max(p.r*p.r,0.01);
     const om=p.G/(2*Math.PI*r2)*(1-Math.exp(-r2/(p.rc*p.rc)));            // Lamb–Oseen angular speed
     p.a+=om*dt*live;
     p.r+=-(p.r-p.rT)*1.1*dt*live;                                         // entrained in toward its ring radius
-    p.cx+=p.side*p.drift*dt; p.cy=Math.max(RWTOP+p.rc*0.9, p.cy-0.15*dt*live);  // drifts outboard, sinks slightly
+    p.cx+=p.side*p.drift*dt*(p.air?1:0.4+0.6*smoothT(0,1.2,age)); p.cy=Math.max(RWTOP+p.rc*0.9, p.cy-0.15*dt*live);  // ground effect pushes the vortex outboard, away from the wing
     p.vz*=Math.exp(-1.5*dt);
     if(p.air&&live<=0&&p.frozen) continue;                                 // fully settled: nothing left to update
     const u=p.r*Math.cos(p.a), w=p.r*Math.sin(p.a);
     p.s.position.set(p.cx+p.side*u, Math.max(RWTOP+0.2, p.cy+w), p.s.position.z+p.vz*dt);
-    const fadeIn=smoothT(0,0.15,p.t), fade=p.air?1:1-smoothT(p.life*0.45,p.life,p.t);
+    const fadeIn=smoothT(0,0.15,p.t), fade=p.air?1:1-smoothT(2.8,5.5,age);   // all of it dissolves together
     p.s.material.opacity=p.op*fadeIn*fade;
     const ag=p.air?Math.min(p.t,10):p.t;                                   // growth/turning stop once frozen
     const sz=p.size*(1+ag*0.7); p.s.scale.set(sz,sz,1);
     p.s.material.rotation=p.rot+ag*0.5;
     if(p.air){ if(live<=0&&p.t>10) p.frozen=true; continue; }               // cloud mist stays forever
-    if(p.t>=p.life){ scene.remove(p.s); p.s.material.dispose(); TSMOKE.splice(i,1); }
+    if(age>=5.6){ scene.remove(p.s); p.s.material.dispose(); TSMOKE.splice(i,1); }
   }
-  carveCloudStep(dt);
+  swirlCloudStep(dt);
 }
 // ---- a small low cloud sitting on the final approach, and the vortices it reveals ----
 // Like the 787 photo: when a jet on final flies through a patch of mist, the wingtip vortices suck the mist into
@@ -1937,30 +1981,38 @@ const APP_CLOUD={ d:1500, len:190, built:false, puffs:[] };
 function buildApproachCloud(){
   if(APP_CLOUD.built) return; APP_CLOUD.built=true;
   const cz=RW_TD_Z+APP_CLOUD.d, cy=RWTOP+APP_CLOUD.d*GS_TAN;
-  const mat=new THREE.SpriteMaterial({ map:getPuff(), color:0xf2f4f6, transparent:true, opacity:0.5, depthWrite:false, fog:true });
-  for(let i=0;i<26;i++){
-    const sp=new THREE.Sprite(mat), sz=28+Math.random()*42;
-    sp.position.set(RWX+(Math.random()-0.5)*110, cy+(Math.random()-0.45)*26, cz+(Math.random()-0.5)*APP_CLOUD.len*0.9);
-    sp.scale.set(sz, sz*(0.55+Math.random()*0.25), 1); scene.add(sp); APP_CLOUD.puffs.push(sp);
+  const mat=new THREE.SpriteMaterial({ map:getPuff(), color:0xf2f4f6, transparent:true, opacity:0.32, depthWrite:false, fog:true });
+  for(let i=0;i<130;i++){                                                  // lots of small puffs so it can bend into swirls
+    const sp=new THREE.Sprite(mat), sz=11+Math.random()*16;
+    sp.position.set(RWX+(Math.random()-0.5)*120, cy+(Math.random()-0.45)*28, cz+(Math.random()-0.5)*APP_CLOUD.len*0.9);
+    sp.scale.set(sz, sz*(0.6+Math.random()*0.25), 1); scene.add(sp); APP_CLOUD.puffs.push(sp);
   }
 }
-function carveCloud(J, sc){
-  const P=J.obj.position, cy=P.y+sc.wingY, R=sc.halfSpan*1.6+10;
+// When a jet slices through the cloud, the puffs in that slice are caught by the nearer wingtip vortex and
+// carried round it (Lamb–Oseen: quick near the core, slow far out), so the cloud itself bends smoothly into
+// the swirl shape. The vortex then dies away and the puffs stay where they ended up — no scattering.
+function captureCloud(st, J, sc){
+  const P=J.obj.position, rc=sc.rc*1.15, G=sc.spin*2*Math.PI*rc*rc/0.632, entry=performance.now()/1000-st.cloudT;
   for(const c of APP_CLOUD.puffs){
-    if(Math.abs(c.position.z-P.z)>c.scale.x*0.6) continue;
-    const dx=c.position.x-P.x, dy=c.position.y-cy, d=Math.hypot(dx,dy);
-    if(d>=R) continue;
-    const k=(R-d)/Math.max(d,1);                                           // push radially out of the wake, to radius R
-    c.userData.tx=(c.userData.tx??c.position.x)+dx*k*0.5; c.userData.ty=(c.userData.ty??c.position.y)+dy*k*0.5;
+    const ud=c.userData; if(ud.pass===st.passId||Math.abs(c.position.z-P.z)>9) continue;
+    const side=c.position.x>=P.x?1:-1, cx=P.x+side*sc.halfSpan*0.85, cy=P.y+sc.wingY;
+    const u=side*(c.position.x-cx), w=c.position.y-cy, r=Math.hypot(u,w);
+    if(r>rc*3.2) continue;
+    ud.pass=st.passId; ud.vx={ side, cx, cy, r, a:Math.atan2(w,u), G, rc, entry };
   }
 }
-function carveCloudStep(dt){
-  for(const c of APP_CLOUD.puffs){ if(c.userData.tx===undefined) continue;
-    const f=1-Math.exp(-0.8*dt);                                           // eases out over a couple of seconds, then stays
-    c.position.x+=(c.userData.tx-c.position.x)*f; c.position.y+=(c.userData.ty-c.position.y)*f; }
+function swirlCloudStep(dt){
+  const now=performance.now()/1000;
+  for(const c of APP_CLOUD.puffs){ const v=c.userData.vx; if(!v||v.done) continue;
+    const live=1-smoothT(3,10,now-v.entry), r2=Math.max(v.r*v.r,0.01);
+    v.a+=v.G/(2*Math.PI*r2)*(1-Math.exp(-r2/(v.rc*v.rc)))*dt*live*0.85;
+    v.cy-=0.15*dt*live;
+    c.position.x=v.cx+v.side*v.r*Math.cos(v.a); c.position.y=Math.max(RWTOP+3, v.cy+v.r*Math.sin(v.a));
+    if(live<=0) v.done=true;
+  }
 }
 function emitAirVortex(st, J, sc, dt){
-  carveCloud(J, sc);
+  captureCloud(st, J, sc);
   if(TSMOKE.length>3200) return;
   st.cloudT=(st.cloudT||0)+dt; st.vacc=(st.vacc||0)+sc.airRate*dt; const n=Math.floor(st.vacc); st.vacc-=n;
   const P=J.obj.position, rc=sc.rc*1.15, G=sc.spin*2*Math.PI*rc*rc/0.632;
@@ -2007,13 +2059,14 @@ function updateAirliner(dt){
     if(stopped){ AIRLINER.phase='done'; stopLandingSound(AIRLINER.snd); setTimeout(()=>{ if(AIRLINER.J){ scene.remove(AIRLINER.J.obj); AIRLINER.J=null; } },9000); }
   }
   navLightsFX(J,true,performance.now()/1000);                                 // wingtip nav lights + strobes, fin-top beacon and tail light
-  setLandingSoundPos(AIRLINER.snd, J.obj.position);
+  updateLandingSound(AIRLINER.snd, J.obj.position, AIRLINER.phase==='approach'?AIRLINER.d/Math.max(1,AIRLINER.v):0,
+    AIRLINER.phase==='approach'?1:clamp(AIRLINER.v/AIRLINER_CFG.vTd,0,1));
 }
 // A second ambient arrival: an F-16 lands on the same runway about a minute after the airliner —
 // shorter final, lighter jet (gets bounced around more), drag chute on the roll, its own engine/tyre sound.
 const F16LAND={ J:null, t:0, phase:'none', td:new V3(RWX,RWTOP,RW_TD_Z), snd:null, tp:0, chuteOn:false, squat:0, squatV:0 };
-const F16LAND_CFG={ dist:2400, vApp:138*KT, vTd:130*KT, flareH:9, pApp:0.05, pFlare:0.11,
-  tY:1.8, tX:2.6, tRoll:0.06, tPitch:0.012, tYaw:0.01, decel:3.0, vEnd:8,
+const F16LAND_CFG={ dist:2400, vApp:128*KT, vTd:120*KT, flareH:9, pApp:0.055, pFlare:0.115,
+  tY:1.1, tX:1.6, tRoll:0.04, tPitch:0.008, tYaw:0.007, decel:3.0, vEnd:8,
   smoke:{ gearX:1.2, gearZ:1, halfSpan:4.8, wingY:1.9, rc:1.6, spin:4.5, size:0.55, puffs:4, dur:0.7, airRate:80 } };
 function spawnF16Lander(){
   loadGLB(JETS.f16.file).then(g=>{
@@ -2022,7 +2075,7 @@ function spawnF16Lander(){
     if(J.canopy) setCanopy(J.canopy, J.canopy.closed);
     J.velRef=new V3();                                      // so its chute streams correctly behind it on the roll
     F16LAND.J=J; F16LAND.t=0; F16LAND.phase='approach'; F16LAND.chuteOn=false; F16LAND.squat=0; F16LAND.squatV=0;
-    initApproach(F16LAND, F16LAND_CFG);                                     // ≈ 2.4 km final at ~70 m/s → about 34 s
+    initApproach(F16LAND, F16LAND_CFG);                                     // ≈ 2.4 km final at ~65 m/s (≈ 235 km/h) → about 37 s
     stepApproach(F16LAND, J, 0);
     F16LAND.snd=makeLandingSound('light');
     loadChute();
@@ -2046,7 +2099,8 @@ function updateF16Land(dt){
       setTimeout(()=>{ if(F16LAND.J){ scene.remove(F16LAND.J.obj); F16LAND.J=null; } },8000); }
   }
   navLightsFX(J,true,performance.now()/1000);
-  setLandingSoundPos(F16LAND.snd, J.obj.position);
+  updateLandingSound(F16LAND.snd, J.obj.position, F16LAND.phase==='approach'?F16LAND.d/Math.max(1,F16LAND.v):0,
+    F16LAND.phase==='approach'?1:clamp(F16LAND.v/F16LAND_CFG.vTd,0,1));
 }
 function _noop(){
 }
