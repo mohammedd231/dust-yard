@@ -736,7 +736,7 @@ function buildJet(gltf, cfg){
     if(/hud/i.test(o.material.name)){ o.material.transparent=true; o.material.opacity=0.05; o.material.depthWrite=false; }
     else if(!o.material.transparent) o.material.side=THREE.DoubleSide; });
   if(canopy) setCanopy(canopy, canopy.open);
-  const ckShow=[];
+  const ckShow=[], ckCan={};
   if(cfg.ckBorrow){ const B=cfg.ckBorrow;
     loadGLB(B.file).then(g=>{ g.scene.updateMatrixWorld(true); const src=g.scene.getObjectByName(B.node); if(!src||!src.isMesh) return;
       // copy a mesh's triangles (optionally filtered) into this jet's native space: p' = (p - from)*s + to
@@ -754,15 +754,19 @@ function buildJet(gltf, cfg){
       const mat=(Array.isArray(src.material)?src.material[0]:src.material).clone(); mat.side=THREE.DoubleSide;
       // its canopy: the glass, plus the frame = airframe triangles lying on the canopy surface (same rule as setupCanopy)
       const cn=B.canopy&&g.scene.getObjectByName(B.canopy);
-      if(cn){ const pts=[], cb=new THREE.Box3().expandByObject(cn);
+      if(cn){ const cms=[], pts=[], cb=new THREE.Box3().expandByObject(cn);
         cn.traverse(o=>{ if(!o.isMesh) return; const pa=o.geometry.attributes.position; for(let i=0;i<pa.count;i++) pts.push(new V3().fromBufferAttribute(pa,i).applyMatrix4(o.matrixWorld));
           const gg=mapTris(o); if(gg){ const gm=(Array.isArray(o.material)?o.material[0]:o.material).clone(); gm.transparent=true; gm.opacity=0.05; gm.depthWrite=false;
-            const gl=new THREE.Mesh(gg,gm); gl.visible=false; gl.renderOrder=3; m.add(gl); ckShow.push(gl); } });
+            const gl=new THREE.Mesh(gg,gm); gl.visible=false; gl.renderOrder=3; cms.push(gl); } });
         const sz=cb.getSize(new V3()), tol=Math.max(sz.x,sz.y,sz.z)*0.03, sill=cb.min.y+sz.y*0.12, ex=cb.clone().expandByScalar(tol);
         const on=v=>{ if(!ex.containsPoint(v)||v.y<sill) return false; for(const q of pts) if(q.distanceToSquared(v)<tol*tol) return true; return false; };
         const ff=B.frameFrom&&g.scene.getObjectByName(B.frameFrom);
         if(ff&&ff.isMesh){ const fg=mapTris(ff,(a,b,c)=>on(a)&&on(b)&&on(c));
-          if(fg){ const fm=(Array.isArray(ff.material)?ff.material[0]:ff.material).clone(); fm.side=THREE.DoubleSide; const fr=new THREE.Mesh(fg,fm); fr.visible=false; m.add(fr); ckShow.push(fr); } } }
+          if(fg){ const fm=(Array.isArray(ff.material)?ff.material[0]:ff.material).clone(); fm.side=THREE.DoubleSide; const fr=new THREE.Mesh(fg,fm); fr.visible=false; cms.push(fr); } }
+        // hinge it like the donor's canopy (rear-bottom, span axis) so it swings shut with this jet's canopy
+        if(cms.length){ const hb=new THREE.Box3(); cms.forEach(o=>{ o.geometry.computeBoundingBox(); hb.union(o.geometry.boundingBox); });
+          const hv=new V3(hb.min.x,hb.min.y,0), bp=new THREE.Group(); bp.position.copy(hv); m.add(bp);
+          cms.forEach(o=>{ o.geometry.translate(-hv.x,-hv.y,-hv.z); bp.add(o); ckShow.push(o); }); Object.assign(ckCan,{ piv:bp, open:B.canOpen||0.62 }); } }
       if(!ng) return;
       const mesh=new THREE.Mesh(ng,mat); mesh.visible=false; mesh.renderOrder=1; m.add(mesh); ckShow.push(mesh);
       for(const cv of (B.cover||[])){ const n=new V3(-0.966,0.259,0).normalize();          // flat panel-coloured plates over dead instruments
@@ -770,7 +774,7 @@ function buildJet(gltf, cfg){
         pl.position.set(cv.c[0],cv.c[1],cv.c[2]).addScaledVector(n,0.004); pl.quaternion.setFromUnitVectors(new V3(0,0,1),n); pl.visible=false; m.add(pl); ckShow.push(pl); }
     }).catch(()=>{}); }
   return { obj, holder, model:m, surf, ab, gear, canopy, cockpit, lights, name:cfg.name, baseY:holder.position.y,
-           chuteAt, chuteN:cfg.chutes||1, chutes:[], velRef:null, eye, seat, ckHide, ckShow, glass, vapor, vk:0, trails:null };
+           chuteAt, chuteN:cfg.chutes||1, chutes:[], velRef:null, eye, seat, ckHide, ckShow, ckCan, glass, vapor, vk:0, trails:null };
 }
 // the three hangar jets, by key
 const HJ={};
@@ -1818,7 +1822,8 @@ function updateCam(dt){
   if(PLANE.ckHide) for(const h of PLANE.ckHide) h.piv.visible=!inCk;
   if(PLANE.ckShow) for(const o of PLANE.ckShow) o.visible=inCk;          // borrowed cockpit interior: inside view only
   if(JETS[PLANE.key]&&JETS[PLANE.key].ckBorrow){ if(PLANE.canopy) PLANE.canopy.piv.visible=!inCk;   // its own canopy swapped for the borrowed one
-    for(const nm of (JETS[PLANE.key].ckBorrow.hideOwn||[])){ const o=PLANE.model.getObjectByName(nm); if(o) o.visible=!inCk; } }
+    for(const nm of (JETS[PLANE.key].ckBorrow.hideOwn||[])){ const o=PLANE.model.getObjectByName(nm); if(o) o.visible=!inCk; }
+    const K=PLANE.ckCan, C=PLANE.canopy; if(K&&K.piv&&C){ const f=C.open===C.closed?0:clamp((C.a-C.closed)/(C.open-C.closed),0,1); K.piv.rotation.set(0,0,f*K.open); } }   // borrowed canopy follows this jet's open/close
   ckLighting(PLANE, inCk);
   if(PLANE.glass) for(const gm of PLANE.glass) gm.opacity=inCk?Math.min(0.05,gm.userData.op):gm.userData.op;
   if(CAM.mode===1&&PLANE.eye){
