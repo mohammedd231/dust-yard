@@ -1781,7 +1781,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 // C toggles chase / cockpit. Drag with the mouse to look around: outside it orbits the jet (wheel = zoom),
 // in the cockpit it turns the pilot's head (check 3 and 9 o'clock, look up through the canopy). V looks forward again.
 const CAM={ mode:0, oy:0, op:0, dist:23, hy:0, hp:0, drag:false };
-const _cq1=new Q(), _cq2=new Q(), _cv=new V3(), _cw=new V3();
+const _cq1=new Q(), _cq2=new Q(), _cq3=new Q(), _cv=new V3(), _cw=new V3();
 function setNear(n){ if(camera.near!==n){ camera.near=n; camera.updateProjectionMatrix(); } }
 // From inside, your own airframe shadows everything around you (the cockpit, the deck behind the seat, the spine), so it all
 // read as black. In cockpit view: your own jet doesn't shadow itself, and a soft fill light rides at your head so the
