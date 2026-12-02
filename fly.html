@@ -39,11 +39,7 @@
   #tbox span{ position:absolute; top:50px; left:50%; transform:translateX(-50%); white-space:nowrap; font:700 13px/1 'Rajdhani',sans-serif; color:#ff7a7a; letter-spacing:.05em; }
   #wpn{ position:fixed; z-index:9; left:50%; bottom:16px; transform:translateX(-50%); pointer-events:none; font:700 14px/1 'Rajdhani',sans-serif; letter-spacing:.08em; padding:8px 14px; border-radius:8px; background:rgba(8,16,24,.55); color:#cfe4ff; }
   #wpn b{ color:#ff7a7a; }
-  #tgpbtn{ position:fixed; z-index:12; left:50%; bottom:58px; transform:translateX(-50%); cursor:pointer; padding:9px 22px; border-radius:9px; font:700 15px/1 'Rajdhani',sans-serif; letter-spacing:.12em; color:#cfe4ff; background:rgba(8,16,24,.6); border:1px solid rgba(143,240,192,.45); }
-  #tgpbtn[aria-pressed="true"]{ color:#06121a; background:#8ff0c0; }
   #todbtn{ position:fixed; z-index:12; right:14px; bottom:14px; cursor:pointer; padding:7px 16px; border-radius:9px; font:700 13px/1 'Rajdhani',sans-serif; letter-spacing:.1em; color:#ffd9b0; background:rgba(8,16,24,.55); border:1px solid rgba(255,170,110,.4); }
-  #tgpx{ position:fixed; z-index:9; pointer-events:none; transform:translate(-50%,-50%); font:700 30px/1 Arial,sans-serif; color:#8ff0c0; text-shadow:0 0 6px rgba(0,0,0,.6); }
-  #tgpx.lk{ color:#ff5a5a; }
   #radar{ position:fixed; right:12px; top:44px; z-index:11; pointer-events:none; width:190px; height:190px; }
   @media (max-width:640px){ #radar{ width:130px; height:130px; } }
   #nickrow{ display:flex; gap:8px; align-items:center; font-size:15px; }
@@ -80,15 +76,13 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v92</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v93</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
 <div id="tbox" hidden><span></span></div>
 <div id="wpn" hidden></div>
-<button id="tgpbtn" type="button" hidden>TGP</button>
 <button id="todbtn" type="button">DUSK</button>
-<div id="tgpx" hidden>✕</div>
 <canvas id="radar" width="190" height="190" hidden></canvas>
 
 <div id="hud" hidden>
@@ -122,7 +116,7 @@
     <button class="jetbtn" data-jet="jf17" aria-pressed="false" type="button">JF-17</button>
     <button class="jetbtn" data-jet="f16" aria-pressed="false" type="button">F-16</button>
   </div>
-  <button class="jetbtn" id="armbtn" aria-pressed="false" type="button">Armed jet · 2× AIM-9 + 2× 2,000 lb JDAM</button>
+  <button class="jetbtn" id="armbtn" aria-pressed="false" type="button">Armed jet · 2× AIM-9</button>
   <button id="go">Walk out to the hangars</button>
   <button id="missionbtn" type="button">Mission: Escort the airliner</button>
   <div id="netmenu"></div>
@@ -132,7 +126,6 @@
     <div><b>Taxi</b> a little Shift · steer A/D · follow the yellow line to the runway</div>
     <div><b>G</b> gear · <b>B</b> brakes / speed brake · <b>P</b> drag chute · <b>R</b> runway</div>
     <div><b>T</b> lock the jet ahead · <b>Space</b> fire AIM-9 (armed jet)</div>
-    <div><b>TGP</b> button: targeting pod · <b>arrows</b> move the X · <b>T</b> lock the ground point · <b>Space</b> drop JDAM</div>
     <div><b>Mission</b>: you fly the F-16 behind the airliner, escorted by two Typhoons · <b>Enter</b> sends them breaking left/right</div>
     <div><b>C</b> cockpit / chase · <b>Mouse drag</b> look around · <b>Wheel</b> zoom · <b>V</b> look forward</div>
   </div>
@@ -426,7 +419,7 @@ const JETS={
                        ...hsurf('elevon',-19.5,-10.5, 12.5,31, -4.8,-1.8, -10.5,-3.2),          // inboard flaperons
                        ...hsurf('elevon',-19.5,-10.5, 31,50.5, -4.8,-1.8, -10.5,-3.2),          // outboard flaperons
                        rudder(-35.6,7.6,-44.6,30) ],
-            arm:[ { w:'aim9', p:[-9,-0.6,55] }, { w:'jdam', p:[-7,-6.2,41] } ],
+            arm:[ { w:'aim9', p:[-9,-0.6,55] } ],
             gear:gear3(27,'LandingLight_7','LandingOff_5') },
   rafale: { name:'Dassault Rafale M',   file:'models/fly/rafale.glb',  fit:15.27,
             canopy:{ nodes:['Rafale-canopy_1'], frameFrom:['Object_4'], side:true, closed:0, open:1.2 },  // side-hinged, swings open to the right
@@ -435,7 +428,7 @@ const JETS={
                        ...hsurf('elevon',-25.5,-15.3, 12.5,31, -2.4,1.6, -15.3,-0.9),
                        ...hsurf('elevon',-25.5,-15.3, 31,50, -2.4,1.6, -15.3,-0.9),
                        rudder(-34.8,9.8,-43.6,30.2) ],
-            arm:[ { w:'aim9', p:[-11,0.8,55] }, { w:'jdam', p:[-9,-5.4,41] } ],
+            arm:[ { w:'aim9', p:[-11,0.8,55] } ],
             gear:gear3(40,'Rafale-landingOnLight_7','Rafale-landingOff_5') },
   jf17:   { name:'JF-17 Thunder',       file:'models/fly/jf17.glb',    fit:14.93, canopy:{ nodes:['Object026_JF-17_0','Object033_JF-17_glass_0'], closed:-0.99, open:0 }, // frame + glass, modelled raised
             exhaust:{ x:-5.5, y:1.97, z:[0], r:0.5 },
@@ -448,7 +441,7 @@ const JETS={
               {n:'Object039_JF-17_0',use:'flap',side: 1,hinge:1},
               {n:'Object040_JF-17_0',use:'flap',side:-1,hinge:1},
             ],
-            arm:[ { w:'aim9', p:[-1.8,1.5,4.3] }, { w:'jdam', p:[-0.8,1.2,2.3] } ],
+            arm:[ { w:'aim9', p:[-1.8,1.5,4.3] } ],
             gear:{ legs:[ {mesh:'Object024_JF-17_0',              axis:'z', angle: 1.55},   // nose leg folds forward
                           {mesh:'Object023_JF-17_0', where:{zMax:0}, axis:'x', angle:-1.5},  // left main folds inward
                           {mesh:'Object023_JF-17_0', where:{zMin:0}, axis:'x', angle: 1.5} ],
@@ -457,8 +450,8 @@ const JETS={
   f16:    { name:'F-16 Fighting Falcon', file:'models/fly/f16.glb',    fit:15.06,
             canopy:{ nodes:['F-16-canopy_1'], frameFrom:['Object_4'], closed:0, open:0.7, rim:0.018 },    // rear-hinged bubble canopy, black frame round the glass
             eye:[58.6,9.1],                                                                            // just ahead of the reclined seat's headrest
-            // stores: 1 = wingtip rails (AIM-9), 2 = outer launcher (left empty), 3 = mid-wing pylons (2,000 lb JDAM / GBU-31)
-            arm:[ { w:'aim9', p:[3,0.35,47.55] }, { w:'jdam', p:[10.2,-6.8,30.6] } ],       // AIM-9 on the outboard side of the tip rail, at wing height
+            // stores: 1 = wingtip rails (AIM-9), 2 = outer launcher (left empty)
+            arm:[ { w:'aim9', p:[3,0.35,47.55] } ],       // AIM-9 on the outboard side of the tip rail, at wing height
             paint:{ match:/airframe/i, metal:0.2, rough:0.55, tint:[1.5,1.5,1.53] },                     // painted light gull grey, not bare metal
             seat:{ src:'Object_8', use:'seat', hinge:[56,6.0,0], axis:[1,0,0],                         // ejection seat back + headrest, shrunk in cockpit view
                    cut:[[52.5,0,0,1,0,0],[58.3,0,0,-1,0,0],[0,6.0,0,0,1,0],[0,0,-1.7,0,0,1],[0,0,1.7,0,0,-1]] },
@@ -828,10 +821,6 @@ function drawHUD(K,s,live){
   for(let i=-4;i<=4;i++){ const v=Math.round(s.ft/100)*100+i*100, y=bs-(v-s.ft)*0.22; if(y<bs-110||y>bs+110) continue; g.beginPath(); g.moveTo(W-10,y); g.lineTo(v%500===0?W-24:W-18,y); g.stroke(); }
   txt(g,'G '+s.g.toFixed(1),40,bs+50,16,'left'); txt(g,'M '+s.mach.toFixed(2),40,bs+72,16,'left'); txt(g,'AOA '+Math.max(0,s.aoa).toFixed(0),40,bs+94,14,'left');
   txt(g,(s.vs>=0?'+':'')+Math.round(s.vs/10)*10,W-40,bs+50,15,'right');
-  if(TGP.on){ const vb=TGP.aim.clone().sub(P.pos).applyQuaternion(P.quat.clone().invert());
-    if(vb.z<0){ const x=cx+Math.atan2(vb.x,-vb.z)*57.3*ppd, y=bs-Math.atan2(vb.y,-vb.z)*57.3*ppd;
-      if(x>20&&x<W-20&&y>10&&y<H-60){ g.beginPath(); g.moveTo(x-11,y-11); g.lineTo(x+11,y+11); g.moveTo(x+11,y-11); g.lineTo(x-11,y+11); g.stroke();
-        if(TGP.locked){ g.strokeRect(x-16,y-16,32,32); } } } }
   txt(g,s.gear?'GEAR DN':'',W-40,bs+72,14,'right'); if(PLANE&&PLANE.chutes&&PLANE.chutes.length) txt(g,'CHUTE',W-40,bs+94,14,'right');
   // heading tape along the bottom
   const hy=H-34; g.beginPath(); g.moveTo(cx,hy-14); g.lineTo(cx,hy-4); g.stroke();
@@ -861,7 +850,7 @@ function drawFCR(g,W,H,s,live){
 }
 // right MFD: horizontal situation map, heading-up, 10 km: the airfield, runway 36, other pilots
 function drawHSD(g,W,H,s,live){
-  mfdFrame(g,W,H,'HSD   10 KM',['SWAP','HSD','TGP','WPN','DCLT']); if(!live) return;
+  mfdFrame(g,W,H,'HSD   10 KM',['SWAP','HSD','SMS','WPN','DCLT']); if(!live) return;
   const cx=W/2, cy=H/2+18, R=(H-60)/2, k=R/10000, h=s.hdg*Math.PI/180;
   g.save(); g.beginPath(); g.rect(8,24,W-16,H-46); g.clip();
   g.strokeStyle=GRN2; g.lineWidth=1; for(const f of [0.5,1]){ g.beginPath(); g.arc(cx,cy,R*f,0,Math.PI*2); g.stroke(); }
@@ -1149,7 +1138,7 @@ function fwdCam(){ return camera.getWorldDirection(_fcV); }
 function pickStart(key){
   if(!JETS[key]) return; currentJet=key; menuCam(key);
   document.querySelectorAll('.jetbtn').forEach(b=>b.setAttribute('aria-pressed', b.dataset.jet===key?'true':'false'));
-  const ab=$('armbtn'); if(ab) ab.textContent='Armed jet · '+JETS[key].name+': 2× AIM-9 + 2× 2,000 lb JDAM';
+  const ab=$('armbtn'); if(ab) ab.textContent='Armed jet · '+JETS[key].name+': 2× AIM-9';
 }
 // ?st=p / ?st=r / ?st=y freezes a pitch / roll / yaw input on the parked jets (and forces the flame) to eyeball surfaces
 const SURFTEST=(location.search.match(/[?&]st=([pry])/)||[])[1]||null;
@@ -1311,7 +1300,7 @@ const onPavement=(x,z)=>onRunway(x,z)||inRect(APRON,x,z)||inRect(TWY,x,z);
 const surfaceY=(x,z)=>onPavement(x,z)?RWTOP:groundAt(x,z);
 function flight(dt){
   // --- control inputs (progressive: a tap is gentle, holding ramps to full) ---
-  const ka=TGP.on?0:1;                                              // in TGP mode the arrow keys slew the pod instead
+  const ka=1;
   const kp=kc('KeyS')+ka*kc('ArrowDown')-kc('KeyW')-ka*kc('ArrowUp');   // + = nose up
   const kr=kc('KeyD')+ka*kc('ArrowRight')-kc('KeyA')-ka*kc('ArrowLeft'); // + = bank right
   ramp.p=kp?ramp.p+dt:0; ramp.r=kr?ramp.r+dt:0;
@@ -1571,8 +1560,8 @@ addEventListener('keydown',e=>{ keys[e.code]=1;
   if(e.code==='KeyR'&&MODE==='flight') resetToRunway();
   if(e.code==='KeyG'&&!e.repeat) toggleGear();
   if(e.code==='KeyP'&&!e.repeat) chuteKey();
-  if(e.code==='KeyT'&&!e.repeat){ if(TGP.on) tgpLock(); else tryLock(); }
-  if(e.code==='Space'&&!e.repeat){ if(TGP.on) dropJDAM(); else fireAAM(); }
+  if(e.code==='KeyT'&&!e.repeat) tryLock();
+  if(e.code==='Space'&&!e.repeat) fireAAM();
   if(e.code==='KeyE'&&MODE==='ground'&&nearJet) board(nearJet);
 });
 addEventListener('keyup',e=>{ keys[e.code]=0; });
@@ -1699,7 +1688,7 @@ function updateBoom(dt){
 }
 function crash(title,why){
   if(MODE!=='flight') return;
-  MODE='crashed'; engineOn=false; P.rpm=0; removeChutes(PLANE); if(TGP.on) tgpToggle(false); explode(P.pos.clone()); netBoom(P.pos); if(PLANE) PLANE.obj.visible=false; $('hud').hidden=true; $('msg').textContent=''; clearMission();
+  MODE='crashed'; engineOn=false; P.rpm=0; removeChutes(PLANE); explode(P.pos.clone()); netBoom(P.pos); if(PLANE) PLANE.obj.visible=false; $('hud').hidden=true; $('msg').textContent=''; clearMission();
   setTimeout(()=>{ if(MODE!=='crashed') return; $('crashTitle').textContent=title; $('crashWhy').textContent=why; $('crash').hidden=false; },1700);
 }
 function afterCrash(toRunway){
@@ -2016,7 +2005,7 @@ function chuteKey(){
   if(deployChutes(J)){ CHS.used=true; flash('DRAG CHUTE',1.6); }
 }
 
-// ---------- weapons: AIM-9 Sidewinders on the wingtip rails, 2,000 lb JDAMs (GBU-31) on the mid-wing pylons ----------
+// ---------- weapons: AIM-9 Sidewinders on the wingtip rails ----------
 let ARMED=(()=>{ try{ return localStorage.getItem('dustyard.armed')==='1'; }catch(e){ return false; } })();
 const WPN={ tpl:null, loading:null };
 function loadWeapons(){
@@ -2031,7 +2020,7 @@ function loadWeapons(){
       geo.rotateY(-Math.PI/2);                                      // nose is -Z in the file -> +X, the jets' model-space nose
       geo.computeBoundingBox(); geo.computeBoundingSphere();
       return { geo, mat:mesh.material }; };
-    WPN.tpl={ aim9:grab('AIM-9 Sidewinder_12'), jdam:grab('JDAM_1') };
+    WPN.tpl={ aim9:grab('AIM-9 Sidewinder_12') };
     for(const k in HJ) mountStores(HJ[k]);
     for(const r of NET.remotes.values()) if(r.jet) mountStores(r.jet);
   }).catch(()=>{ WPN.loading=null; });
@@ -2047,7 +2036,7 @@ function mountStores(J){
   applyStores(J);
 }
 function applyStores(J){ if(J&&J.stores) for(const s of J.stores) s.mesh.visible=!!J.armed&&s.on; }
-const STORE_W={ aim9:0.22, jdam:2.0 };                              // tonnes-ish, just for the roll-trim kick below
+const STORE_W={ aim9:0.22 };                              // tonnes-ish, just for the roll-trim kick below
 function storeRollBias(J){                                         // + = heavier on the right, so it rolls right (and vice versa) — a one-off kick, not a standing force
   if(!J||!J.stores||J.trimAck) return 0; let b=0;
   for(const s of J.stores) if(s.on) b+=(STORE_W[s.w]||0)*s.side;
@@ -2191,8 +2180,8 @@ function updateCombat(dt){
   if(!locked) box.hidden=true;
   const armed=MODE==='flight'&&PLANE&&PLANE.armed&&PLANE.stores;
   wp.hidden=!armed;
-  if(armed){ const n9=PLANE.stores.filter(s=>s.w==='aim9'&&s.on).length, nb=PLANE.stores.filter(s=>s.w==='jdam'&&s.on).length;
-    const t='AIM-9 ×'+n9+' · JDAM ×'+nb+(locked?' · <b>LOCK</b>':' · T to lock'); if(wp.dataset.t!==t){ wp.dataset.t=t; wp.innerHTML=t; } }
+  if(armed){ const n9=PLANE.stores.filter(s=>s.w==='aim9'&&s.on).length;
+    const t='AIM-9 ×'+n9+(locked?' · <b>LOCK</b>':' · T to lock'); if(wp.dataset.t!==t){ wp.dataset.t=t; wp.innerHTML=t; } }
   seekerTone(locked&&armed&&PLANE.stores.some(s=>s.w==='aim9'&&s.on));
 }
 // sounds: launch roar (noise through band-pass + rumble), the AIM-9 lock growl, a missile-warning beep
@@ -2216,158 +2205,6 @@ function seekerTone(on){
 }
 function warnBeep(){ if(!AC) return; const t=AC.currentTime; for(let i=0;i<6;i++){ const o=AC.createOscillator(), g=AC.createGain(); o.frequency.value=1500; g.gain.setValueAtTime(0.0001,t+i*0.16); g.gain.exponentialRampToValueAtTime(0.12,t+i*0.16+0.01); g.gain.exponentialRampToValueAtTime(0.0001,t+i*0.16+0.1); o.connect(g).connect(AC.destination); o.start(t+i*0.16); o.stop(t+i*0.16+0.12); } }
 
-// ---------- targeting pod (TGP) + JDAM ----------
-// TGP button: the pod camera (a second render, white-hot grey) fills the left MFD (an inset outside the cockpit).
-// Arrow keys slide the aim point over the ground, T locks it (POINT track), Space releases a GBU-31 that glides
-// onto the point with GPS/INS-style guidance (proportional navigation toward a fixed point, ≤4.5 g).
-const TGP={ on:false, aim:new V3(), locked:false, rt:null, cam:null, mat:null, ov:null, oScene:null, oCam:null, bombs:[], drawT:0, mfd:null, bid:0, gsm:[], zoom:640 };   // zoom = pod frame width in metres, mouse wheel only
-function tgpInit(){
-  if(TGP.rt) return;
-  TGP.rt=new THREE.WebGLRenderTarget(512,512);
-  TGP.cam=new THREE.PerspectiveCamera(4,1,4,60000);
-  TGP.mat=new THREE.ShaderMaterial({ uniforms:{ map:{ value:TGP.rt.texture }, t:{ value:0 } }, defines:LOGDEPTH_DEFINES, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3,
-    vertexShader:'varying vec2 vUv; '+LOGDEPTH_PARS+'void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); '+LOGDEPTH_ADJ+'}',
-    fragmentShader:`uniform sampler2D map; uniform float t; varying vec2 vUv;
-      float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
-      void main(){ vec3 c=texture2D(map,vUv).rgb; float l=dot(c,vec3(0.30,0.59,0.11));
-        l=clamp((l-0.15)*1.55,0.0,1.0); l=pow(l,0.9)*0.92+0.04; l+=(h(floor(vUv*360.0)+t)-0.5)*0.07;   // white-hot grey + sensor grain
-        float vig=smoothstep(0.85,0.35,length(vUv-0.5)); gl_FragColor=vec4(vec3(l*(0.82+0.18*vig)),1.0); }` });
-  const cv=document.createElement('canvas'); cv.width=cv.height=512; TGP.ov={ cv, g:cv.getContext('2d'), tex:new THREE.CanvasTexture(cv) };
-  TGP.ovMat=new THREE.MeshBasicMaterial({ map:TGP.ov.tex, transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-4, polygonOffsetUnits:-4, toneMapped:false });
-  TGP.oScene=new THREE.Scene(); TGP.oCam=new THREE.OrthographicCamera(-0.5,0.5,0.5,-0.5,-1,1);
-  const q1=new THREE.Mesh(new THREE.PlaneGeometry(1,1),TGP.mat), q2=new THREE.Mesh(new THREE.PlaneGeometry(1,1),TGP.ovMat); q2.position.z=0.1; q2.renderOrder=1;
-  TGP.oScene.add(q1,q2);
-}
-function tgpMfdPlanes(J){                        // TGP picture laid over the left MFD in the cockpit
-  if(!J||!J.ck||J.ck.tgp) return J&&J.ck&&J.ck.tgp;
-  const o=J.ck.items.find(i=>i.k==='fcr'); if(!o) return null;
-  const n=new V3(0,0,1).applyQuaternion(o.pl.quaternion);
-  const a=new THREE.Mesh(o.pl.geometry,TGP.mat), b=new THREE.Mesh(o.pl.geometry,TGP.ovMat);
-  for(const [m,k] of [[a,0.012],[b,0.02]]){ m.position.copy(o.pl.position).addScaledVector(n,k); m.quaternion.copy(o.pl.quaternion); m.visible=false; m.renderOrder=3; o.pl.parent.add(m); }
-  b.renderOrder=4; J.ck.tgp=[a,b]; return J.ck.tgp;
-}
-function tgpToggle(force){
-  const on=force===undefined?!TGP.on:force;
-  if(on&&!(MODE==='flight'&&PLANE&&PLANE.armed&&PLANE.stores)){ flash('TGP needs the armed F-16 in flight',2); return; }
-  TGP.on=on; tgpInit(); TGP.locked=false;
-  if(on){ // first aim point: where the nose meets the ground, else ~7 km ahead
-    const f=fwd(), p=P.pos.clone(); let hit=null;
-    for(let d=300; d<14000; d+=150){ p.copy(P.pos).addScaledVector(f,d); if(p.y<groundAt(p.x,p.z)){ hit=p.clone(); break; } }
-    if(!hit){ const h=_cv1.set(f.x,0,f.z).normalize(); hit=P.pos.clone().addScaledVector(h,7000); }
-    TGP.aim.set(hit.x,groundAt(hit.x,hit.z),hit.z);
-    flash('TGP — arrows move the X, T locks the point, Space drops a JDAM',3); }
-  const b=$('tgpbtn'); if(b) b.setAttribute('aria-pressed',on?'true':'false');
-}
-function tgpLock(){ if(!TGP.on) return; TGP.locked=true; flash('POINT TRACK — target locked · Space to release JDAM',2.5); }
-function bombRange(){                          // launch-acceptable region (roughly): ballistic reach stretched by the glide
-  const h=Math.max(1,P.pos.y-TGP.aim.y), vh=Math.hypot(P.vel.x,P.vel.z), R=Math.hypot(TGP.aim.x-P.pos.x,TGP.aim.z-P.pos.z);
-  const Rb=vh*Math.sqrt(2*h/G0); return { R, max:1.8*Rb+600, ok:R<1.8*Rb+600&&R>Math.min(600,0.35*Rb) };
-}
-function dropJDAM(){
-  if(MODE!=='flight'||!PLANE) return;
-  if(!TGP.locked){ flash('Lock a ground point first: move the X with the arrows, then T',2.2); return; }
-  const st=PLANE.stores&&PLANE.stores.find(s=>s.w==='jdam'&&s.on); if(!st){ flash('No JDAMs left',1.6); return; }
-  st.on=false; st.mesh.visible=false; PLANE.trimAck=false;
-  const p=st.mesh.getWorldPosition(new V3()), v=P.vel.clone(), id=NET.id+'-b'+(++TGP.bid), rg=bombRange();
-  releaseBomb({ id, local:true, p, v, tgt:TGP.aim.clone() });
-  netEvent('bomb',{ id, p:[r2(p.x),r2(p.y),r2(p.z)], v:[r2(v.x),r2(v.y),r2(v.z)], t:[r2(TGP.aim.x),r2(TGP.aim.y),r2(TGP.aim.z)] });
-  flash(rg.ok?'PICKLE — JDAM away':'JDAM away — out of range, it may fall short',2);
-}
-function releaseBomb(o){
-  const t=WPN.tpl&&WPN.tpl.jdam; if(!t) return;
-  const mesh=new THREE.Mesh(t.geo,t.mat); mesh.castShadow=true; scene.add(mesh);
-  TGP.bombs.push({ id:o.id, local:o.local, pos:o.p.clone(), vel:o.v.clone().add(_cv1.set(0,-2,0)), tgt:o.tgt.clone(), t:0, mesh, done:false });
-}
-function stepBomb(B,dt){
-  B.t+=dt; const sp=Math.max(B.vel.length(),1), dir=_cv1.copy(B.vel).divideScalar(sp);
-  const acc=_cv2.set(0,-G0,0).addScaledVector(dir,-1.1e-4*sp*sp*clamp(rhoAt(B.pos.y)/1.225,0.1,1));
-  if(B.t>0.6){ // tail-kit guidance: steer the velocity onto the target point, the fins also give a little lift to stretch the glide
-    const r=_cv3.copy(B.tgt).sub(B.pos), d=Math.max(r.length(),1), om=new V3().crossVectors(r,_cv1.clone().multiplyScalar(-sp)).divideScalar(d*d);
-    const a=new V3().crossVectors(om,B.vel).multiplyScalar(3.2); a.y+=G0*0.8; a.addScaledVector(dir,-a.dot(dir)); if(a.length()>4.5*G0) a.setLength(4.5*G0); acc.add(a); }
-  B.vel.addScaledVector(acc,dt); B.pos.addScaledVector(B.vel,dt);
-  B.mesh.position.copy(B.pos); B.mesh.quaternion.setFromUnitVectors(_cv1.set(1,0,0),_cv3.copy(B.vel).normalize());
-  const gy=groundAt(B.pos.x,B.pos.z);
-  if(B.pos.y<=gy+0.5||B.pos.distanceTo(B.tgt)<2.5||B.t>120){ B.pos.y=Math.max(B.pos.y,gy); bombImpact(B); }
-}
-function bombImpact(B){
-  B.done=true; scene.remove(B.mesh);
-  const p=B.pos.clone(); p.y=groundAt(p.x,p.z);
-  explode(p,true); explode(p.clone().add(_cv1.set(7,2,-5)),true);              // one big fireball, GBU-31 sized
-  const crater=new THREE.Mesh(new THREE.CircleGeometry(15,28), new THREE.MeshBasicMaterial({ color:0x120f0c, transparent:true, opacity:0.82, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-4 }));
-  crater.rotation.x=-Math.PI/2; crater.position.set(p.x,p.y+0.15,p.z); scene.add(crater);
-  const flame=new THREE.Sprite(new THREE.SpriteMaterial({ map:getGlow(), color:0xff8a2a, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending }));
-  flame.position.set(p.x,p.y+3,p.z); flame.scale.setScalar(16); scene.add(flame);
-  const flight=new THREE.PointLight(0xff7a30,10,170); flight.position.set(p.x,p.y+4,p.z); scene.add(flight);
-  TGP.gsm.push({ p, t:0, crater, flame, flight, life:62 });          // burning wreckage — stays lit for about a minute, visible to the eye and on the TGP picture
-  if(B.local){ const miss=Math.hypot(p.x-B.tgt.x,p.z-B.tgt.z); flash(miss<15?'SHACK — direct hit':'Impact '+Math.round(miss)+' m from the target',2.8); }
-}
-function updateTGP(dt){
-  const btn=$('tgpbtn'), mk=$('tgpx');
-  const avail=MODE==='flight'&&PLANE&&PLANE.armed&&PLANE.stores&&PLANE.stores.some(s=>s.w==='jdam');
-  btn.hidden=!avail; if(!avail&&TGP.on) tgpToggle(false);
-  for(let i=TGP.bombs.length-1;i>=0;i--){ const B=TGP.bombs[i]; if(!B.done) stepBomb(B,dt); if(B.done) TGP.bombs.splice(i,1); }
-  // impact smoke columns and craters
-  for(let i=TGP.gsm.length-1;i>=0;i--){ const G=TGP.gsm[i]; G.t+=dt; const life=G.life||60, fadeAt=life-8;
-    if(Math.random()<dt*(G.t<8?14:3.2)) emitSmoke(_cv1.copy(G.p).add(_cv2.set((Math.random()-.5)*14,2+Math.min(G.t,8)*9+Math.random()*6,(Math.random()-.5)*14)),true);
-    if(G.flame){ const fl=clamp(1-Math.max(0,G.t-fadeAt)/8,0,1), j=0.75+Math.random()*0.5+Math.sin(G.t*11)*0.12;
-      G.flame.scale.setScalar((8+Math.sin(G.t*6)*1.5)*j*fl); G.flame.material.opacity=fl; G.flight.intensity=10*j*fl; }
-    if(G.t>life){ scene.remove(G.crater); G.crater.geometry.dispose(); G.crater.material.dispose();
-      if(G.flame){ scene.remove(G.flame); G.flame.material.dispose(); scene.remove(G.flight); }
-      TGP.gsm.splice(i,1); continue; }
-    if(G.t>life-8) G.crater.material.opacity=0.82*(1-(G.t-(life-8))/8); }
-  if(!TGP.on){ mk.hidden=true; if(PLANE&&PLANE.ck&&PLANE.ck.tgp) PLANE.ck.tgp.forEach(m=>m.visible=false); if(PLANE&&PLANE.ck){ const o=PLANE.ck.items.find(i=>i.k==='fcr'); if(o) o.pl.visible=true; } return; }
-  // arrows pan the X across the picture (up/down = toward/away along the boresight, left/right = across it); mouse wheel zooms instead
-  const sx=kc('ArrowRight')-kc('ArrowLeft'), sy=kc('ArrowUp')-kc('ArrowDown');
-  if(sx||sy){ const h=_cv1.set(fwd().x,0,fwd().z).normalize(), rgt=_cv2.set(-h.z,0,h.x), rate=TGP.zoom*0.5*dt;
-    TGP.aim.addScaledVector(h,sy*rate).addScaledVector(rgt,sx*rate); TGP.aim.y=groundAt(TGP.aim.x,TGP.aim.z); if(TGP.locked){ TGP.locked=false; } }
-  // the X in the outside view
-  if(CAM.mode!==1){ _cv1.copy(TGP.aim).project(camera); if(_cv1.z<1&&Math.abs(_cv1.x)<1&&Math.abs(_cv1.y)<1){ mk.hidden=false; mk.style.left=((_cv1.x+1)/2*innerWidth)+'px'; mk.style.top=((1-_cv1.y)/2*innerHeight)+'px'; mk.className=TGP.locked?'lk':''; } else mk.hidden=true; }
-  else mk.hidden=true;
-  // cockpit: the TGP picture replaces the radar page on the left MFD
-  const pl=tgpMfdPlanes(PLANE); if(pl){ pl.forEach(m=>m.visible=true); const o=PLANE.ck.items.find(i=>i.k==='fcr'); if(o) o.pl.visible=false; }
-  const now=performance.now(); if(now-TGP.drawT>100){ TGP.drawT=now; drawTGPOverlay(); }
-  TGP.mat.uniforms.t.value=(now/50)%1000;
-}
-function drawTGPOverlay(){
-  const g=TGP.ov.g, W=512, H=512, c=W/2, rg=bombRange(), slant=TGP.aim.distanceTo(P.pos);
-  g.clearRect(0,0,W,H); g.strokeStyle='#ffffff'; g.lineWidth=2.4; g.shadowColor='#000'; g.shadowBlur=3;
-  const T=(s,x,y,sz,al)=>txt(g,s,x,y,sz||22,al||'center','#ffffff');
-  [['A-G',70],['MAN',150],['NARO',250],['OVRD',345],['CNTL',440]].forEach(([l,x])=>T(l,x,26,22));
-  const lat=(37.40-TGP.aim.z/111000).toFixed(3), lon=(24.90+TGP.aim.x/88000).toFixed(3);
-  T('N'+lat,110,58,18,'center'); T('E'+lon,110,80,18,'center'); T(String(Math.round(TGP.aim.y*3.281)),110,102,18,'center');
-  T(String(Math.round(P.pos.y*3.281)),W-24,58,20,'right'); T('9Z',W/2,58,20);
-  ['L','1','6','8','8'].forEach((l,i)=>T(l,18,140+i*22,20)); ['WHOT','NT','SP','CZ','TGT'].forEach((l,i)=>T(l,W-24,140+i*62,20,'right'));
-  // bottom row with TGP boxed (the active page)
-  [['SWAP',70],['FCR',160],['TGP',250],['TEST',345],['DCLT',440]].forEach(([l,x])=>{ if(l==='TGP'){ g.fillStyle='#ffffff'; g.fillRect(x-30,H-34,60,26); txt(g,l,x,H-21,20,'center','#000'); } else T(l,x,H-21,20); });
-  // crosshair: broken cross centred on the line of sight
-  g.beginPath(); g.moveTo(c-150,c); g.lineTo(c-16,c); g.moveTo(c+16,c); g.lineTo(c+150,c); g.moveTo(c,c-150); g.lineTo(c,c-16); g.moveTo(c,c+16); g.lineTo(c,c+150); g.stroke();
-  if(TGP.locked){ g.strokeRect(c-26,c-26,52,52); }
-  T(TGP.locked?'POINT':'AREA',c,H-74,22);
-  T((slant/1852).toFixed(1)+' NM',W-70,H-74,18);
-  const inb=TGP.bombs.find(b=>b.local);
-  if(inb){ const tof=Math.max(0,Math.round(inb.pos.distanceTo(inb.tgt)/Math.max(inb.vel.length(),1))); T('TOF 000:'+String(tof).padStart(2,'0'),W-80,H-50,18); }
-  else T(rg.ok?'IN RNG':'OUT RNG',70,H-74,18);
-  T('JDAM ×'+(PLANE&&PLANE.stores?PLANE.stores.filter(s=>s.w==='jdam'&&s.on).length:0),70,H-50,18);
-  TGP.ov.tex.needsUpdate=true;
-}
-function tgpRender(){
-  if(!TGP.on||!TGP.rt||MODE!=='flight') return;
-  TGP.cam.position.copy(P.pos).addScaledVector(up(),-1.6);
-  const slant=Math.max(TGP.aim.distanceTo(TGP.cam.position),10); TGP.cam.fov=clamp(2*Math.atan((TGP.zoom*0.5)/slant)*57.3,0.5,45); TGP.cam.updateProjectionMatrix();   // frame width set by TGP.zoom (mouse wheel), not by range
-  TGP.cam.up.set(0,1,0); TGP.cam.lookAt(TGP.aim);
-  const pl=PLANE&&PLANE.ck&&PLANE.ck.tgp; if(pl) pl.forEach(m=>m.visible=false);
-  renderer.setRenderTarget(TGP.rt); renderer.render(scene,TGP.cam); renderer.setRenderTarget(null);
-  if(pl&&CAM.mode===1) pl.forEach(m=>m.visible=true);
-}
-function tgpInset(){                            // outside the cockpit: the pod picture as an inset, top left
-  if(!TGP.on||!TGP.oScene||MODE!=='flight'||CAM.mode===1) return;
-  const S=Math.min(260,innerHeight*0.34), x=12, y=innerHeight-56-S;
-  renderer.setScissorTest(true); renderer.setScissor(x,y,S,S); renderer.setViewport(x,y,S,S);
-  renderer.render(TGP.oScene,TGP.oCam);
-  renderer.setScissorTest(false); renderer.setViewport(0,0,innerWidth,innerHeight);
-}
-{ const b=$('tgpbtn'); if(b) b.addEventListener('click',e=>{ e.stopPropagation(); tgpToggle(); b.blur(); });
-  addEventListener('wheel',e=>{ if(!TGP.on) return; e.preventDefault(); TGP.zoom=clamp(TGP.zoom*(e.deltaY>0?1.12:0.89),60,2600); },{ passive:false }); }
 setTimeOfDay(todMode);
 { const b=$('todbtn'); if(b) b.addEventListener('click',e=>{ e.stopPropagation(); setTimeOfDay(todMode==='dusk'?'day':'dusk'); b.blur(); }); }
 
@@ -2397,8 +2234,6 @@ function netInit(){
     explode(new V3(+p.p[0]||0,+p.p[1]||0,+p.p[2]||0)); const r=NET.remotes.get(p.id); if(r){ r.m='x'; flash(r.n+' crashed',2.5); } });
   ch.on('broadcast',{ event:'msl' },m=>onRemoteMissile(m&&m.payload));
   ch.on('broadcast',{ event:'mx' },m=>{ const p=m&&m.payload; const M=p&&CMB.missiles.find(x=>x.id===p.id); if(M&&Array.isArray(p.p)){ M.pos.set(+p.p[0]||0,+p.p[1]||0,+p.p[2]||0); detonate(M,false); } });
-  ch.on('broadcast',{ event:'bomb' },m=>{ const p=m&&m.payload; if(!p||!Array.isArray(p.p)||!Array.isArray(p.v)||!Array.isArray(p.t)||TGP.bombs.some(b=>b.id===p.id)) return;
-    releaseBomb({ id:p.id, local:false, p:new V3(+p.p[0]||0,+p.p[1]||0,+p.p[2]||0), v:new V3(+p.v[0]||0,+p.v[1]||0,+p.v[2]||0), tgt:new V3(+p.t[0]||0,+p.t[1]||0,+p.t[2]||0) }); });
   ch.on('broadcast',{ event:'hit' },m=>{ const p=m&&m.payload; if(p&&p.id===NET.id&&MODE==='flight') crash('SHOT DOWN','An AIM-9 fired by '+cleanName(p.by)+' hit your jet.'); });
   ch.on('presence',{ event:'leave' },ev=>{ if(ev&&ev.key) dropRemote(ev.key); });
   ch.on('presence',{ event:'sync' },netStatus);
@@ -2539,11 +2374,9 @@ function frame(t){
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateMission(dt); updateCam(dt); hud(); }
   else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
-  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt);
+  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
-  tgpRender();
   renderer.render(scene,camera);
-  tgpInset();
 }
 addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
 
