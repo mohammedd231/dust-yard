@@ -1103,7 +1103,8 @@ function addAfterburner(m, ex){
     const outer=flameCone(ex.r*1.0, ex.r*10, 0xff7a22), core=flameCone(ex.r*0.55, ex.r*6.5, 0xaad4ff);
     grp.add(outer); grp.add(core); list.push({ outer, core });
   }
-  const light=new THREE.PointLight(0xff7a2a,0,9,1.5); light.position.set(ex.x-ex.r*3, ex.y, 0); m.add(light);   // reach in metres: lights the tail/ground, not the cockpit
+  // only the hangar jets (built during boot) get an engine light: adding a light after boot recompiles every lit shader = a freeze
+  const light=BOOTED?null:new THREE.PointLight(0xff7a2a,0,9,1.5); if(light){ light.position.set(ex.x-ex.r*3, ex.y, 0); m.add(light); }   // reach in metres: lights the tail/ground, not the cockpit
   return { list, light };
 }
 function updateAfterburner(dt){
@@ -1926,7 +1927,11 @@ const BOOM=[]; let puffTex=null;
 // THREE.Light forces three.js to recompile every lit material in the scene for the new light count — with
 // explosions firing often, that recompile was a big chunk of the reported lag. Recycling from a fixed pool
 // keeps the active light count constant, so no material ever needs to recompile after boot.
-const BOOM_LIGHTS=[];
+const BOOM_LIGHTS=[]; let BOOTED=false;
+// Show a freshly spawned model to the GPU right away: compile its shaders and, by drawing it once with culling off,
+// upload its textures — otherwise that work lands on the first frame it comes into view (looking left at the airliner).
+function warmObj(obj){ try{ renderer.compile(scene,camera); }catch(e){} const ms=[]; obj.traverse(o=>{ if(o.isMesh&&o.frustumCulled){ o.frustumCulled=false; ms.push(o); } });
+  setTimeout(()=>ms.forEach(o=>o.frustumCulled=true),400); }
 function initBoomLights(n){ for(let i=0;i<n;i++){ const l=new THREE.PointLight(0xffffff,0,1); scene.add(l); BOOM_LIGHTS.push(l); } }
 function takeBoomLight(){ for(const l of BOOM_LIGHTS) if(!l.userData.busy){ l.userData.busy=true; return l; } return null; }
 function freeBoomLight(l){ if(!l) return; l.intensity=0; l.userData.busy=false; }
@@ -2053,7 +2058,7 @@ async function startMission(){
       const pos=boeingPos.clone().addScaledVector(right0,side*55);
       J.obj.position.copy(pos); J.obj.quaternion.copy(q0);
       return { J, side, yaw:0, roll:0, pos, vel:fwd0.clone().multiplyScalar(spd), ph:Math.random()*10, t:0 }; };
-    MISSION.esc=[ mkEscort(gT1,1), mkEscort(gT2,-1) ];        // side 1 = right wing, -1 = left wing
+    MISSION.esc=[ mkEscort(gT1,1), mkEscort(gT2,-1) ]; warmObj(B.obj); MISSION.esc.forEach(e=>warmObj(e.J.obj));        // side 1 = right wing, -1 = left wing
     // you: F-16, in trail behind the formation
     const J=HJ.f16; PLANE=J; currentJet='f16';
     const myPos=boeingPos.clone().addScaledVector(fwd0,-180);
@@ -2317,7 +2322,7 @@ const AIRLINER_CFG={ dist:3400, vApp:145*KT, vTd:138*KT, flareH:14, pApp:0.035, 
   smoke:{ gearX:4.8, gearZ:2, halfSpan:30, wingY:5.5, rc:5.5, spin:3.2, size:1.8, puffs:6, dur:1.0, airRate:130 } };
 function spawnAirliner(){
   loadGLB(JETS.boeing.file).then(g=>{
-    const J=buildJet(g,JETS.boeing); deployBoeingGear(J,g);
+    const J=buildJet(g,JETS.boeing); deployBoeingGear(J,g); warmObj(J.obj);
     AIRLINER.J=J; AIRLINER.t=0; AIRLINER.phase='approach'; AIRLINER.squat=0; AIRLINER.squatV=0;
     initApproach(AIRLINER, AIRLINER_CFG);                                    // ≈ 3.4 km final at ~75 m/s → about 45 s
     stepApproach(AIRLINER, J, 0);
@@ -2412,7 +2417,7 @@ const F16LAND_CFG={ dist:2400, vApp:128*KT, vTd:120*KT, flareH:9, floatH:1.3, fl
   smoke:{ gearX:1.2, gearZ:1, halfSpan:4.8, wingY:1.9, rc:1.6, spin:4.5, size:0.55, puffs:4, dur:0.7, airRate:80 } };
 function spawnF16Lander(){
   loadGLB(JETS.f16.file).then(g=>{
-    const J=buildJet(g,JETS.f16);
+    const J=buildJet(g,JETS.f16); warmObj(J.obj);
     if(J.gear){ J.gear.t=J.gear.target=1; applyGear(J.gear); }
     if(J.canopy) setCanopy(J.canopy, J.canopy.closed);
     J.velRef=new V3();                                      // so its chute streams correctly behind it on the roll
@@ -2649,7 +2654,7 @@ function lockables(){ const L=[...NET.remotes.values()]; if(DRONE.J&&DRONE.alive
 function lockTarget(id){ return id==='drone'?(DRONE.alive?droneRemote():null):NET.remotes.get(id); }
 function spawnDrone(){
   loadGLB(JETS.rafale.file).then(g=>{
-    const J=buildJet(g,JETS.rafale); J.key='rafale'; J.armed=false;
+    const J=buildJet(g,JETS.rafale); J.key='rafale'; J.armed=false; warmObj(J.obj);
     if(J.canopy) setCanopy(J.canopy,J.canopy.closed);
     if(J.gear){ J.gear.t=J.gear.target=0; applyGear(J.gear); }
     DRONE.J=J; DRONE.alive=true; DRONE.tag=nameTag('TARGET DRONE'); scene.add(DRONE.tag);
@@ -2778,7 +2783,7 @@ function buildCrew(){
     for(const n of ['ShoulderL','ElbowL','WristL','ShoulderR','ElbowR','WristR']) CREW.b[n]=m.getObjectByName(n);
     if(!CREW.b.ShoulderL||!CREW.b.ElbowL){ return; }
     for(const s of 'LR') CREW.bind[s]={ d0:CREW.b['Elbow'+s].position.clone().normalize(), d1:CREW.b['Wrist'+s].position.clone().normalize() };
-    scene.add(m); CREW.obj=m; crewPlace(); crewSetPose(CREW_POSES.rest,1);
+    scene.add(m); warmObj(m); CREW.obj=m; crewPlace(); crewSetPose(CREW_POSES.rest,1);
   }).catch(()=>{});
 }
 function crewArm(s, ut, ft, k){                          // point the upper arm along ut and the forearm along ft (body frame)
@@ -2855,7 +2860,7 @@ function buildSam(){
     const x=SAM.site.x, z=SAM.site.z, gy=groundAt(x,z);
     grp.position.set(x, gy, z);
     const dx=-x, dz=-z, L=Math.hypot(dx,dz); grp.rotation.y=Math.atan2(-dz/L, dx/L);   // raised canisters face the airbase
-    scene.add(grp); SAM.grp=grp; SAM.model=m; SAM.site.y=gy; SAM.radar.set(x, gy+9, z);
+    scene.add(grp); warmObj(grp); SAM.grp=grp; SAM.model=m; SAM.site.y=gy; SAM.radar.set(x, gy+9, z);
   }).catch(()=>{});
 }
 function samSees(){
@@ -3124,7 +3129,8 @@ function bombImpact(B){
   crater.rotation.x=-Math.PI/2; crater.position.set(p.x,p.y+0.15,p.z); scene.add(crater);
   const flame=new THREE.Sprite(new THREE.SpriteMaterial({ map:getGlow(), color:0xff8a2a, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending }));
   flame.position.set(p.x,p.y+3,p.z); flame.scale.setScalar(16); scene.add(flame);
-  const flight=new THREE.PointLight(0xff7a30,10,170); flight.position.set(p.x,p.y+4,p.z); scene.add(flight);
+  const flight=takeBoomLight()||{ intensity:0, color:new THREE.Color(), position:new V3() };   // pooled: never add a light at runtime
+  flight.color.setHex(0xff7a30); flight.distance=170; flight.decay=1; flight.position.set(p.x,p.y+4,p.z); flight.userData.hold=true;
   TGP.gsm.push({ p, t:0, crater, flame, flight, life:62 });          // burning wreckage — stays lit for about a minute, visible to the eye and on the TGP picture
   if(B.local){ const miss=Math.hypot(p.x-B.tgt.x,p.z-B.tgt.z); flash(miss<15?'SHACK — direct hit':'Impact '+Math.round(miss)+' m from the target',2.8); }
   if(SAM.grp&&!SAM.dead&&Math.hypot(p.x-SAM.site.x,p.z-SAM.site.z)<35) samDestroy();   // 2,000 lb bomb within 35 m kills the launcher
@@ -3140,7 +3146,7 @@ function updateTGP(dt){
     if(G.flame){ const fl=clamp(1-Math.max(0,G.t-fadeAt)/8,0,1), j=0.75+Math.random()*0.5+Math.sin(G.t*11)*0.12;
       G.flame.scale.setScalar((8+Math.sin(G.t*6)*1.5)*j*fl); G.flame.material.opacity=fl; G.flight.intensity=10*j*fl; }
     if(G.t>life){ scene.remove(G.crater); G.crater.geometry.dispose(); G.crater.material.dispose();
-      if(G.flame){ scene.remove(G.flame); G.flame.material.dispose(); scene.remove(G.flight); }
+      if(G.flame){ scene.remove(G.flame); G.flame.material.dispose(); if(G.flight.isLight) freeBoomLight(G.flight); }
       TGP.gsm.splice(i,1); continue; }
     if(G.t>life-8) G.crater.material.opacity=0.82*(1-(G.t-(life-8))/8); }
   if(!TGP.on){ mk.hidden=true; if(PLANE&&PLANE.ck&&PLANE.ck.tgp) PLANE.ck.tgp.forEach(m=>m.visible=false); if(PLANE&&PLANE.ck){ const o=PLANE.ck.items.find(i=>i.k==='fcr'); if(o) o.pl.visible=true; } return; }
@@ -3401,9 +3407,9 @@ async function boot(){
     setLoad(78,'Loading the boarding ladders…');
     const ladder=await loadGLB('models/fly/ladder.glb'); placeLadders(ladder); setLoad(90,'Dressing the scene…');
     menuCam();
-    initBoomLights(6);           // a fixed pool of explosion flash lights — never add/remove a light at runtime
+    initBoomLights(10); CK_FILL=new THREE.PointLight(0xfff4e6,0,9,1.2); scene.add(CK_FILL);          // a fixed pool of explosion flash lights — never add/remove a light at runtime
     warmupFX();                 // compile the explosion shaders now, not during the first real crash/hit
-    requestAnimationFrame(frame);
+    BOOTED=true; requestAnimationFrame(frame);
     $('load').hidden=true; $('menu').hidden=false;
     setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(buildSam,4000); setTimeout(buildCrew,1500); setTimeout(loadLandingSounds,50); setTimeout(buildApproachCloud,1500); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000);
     netInit();
