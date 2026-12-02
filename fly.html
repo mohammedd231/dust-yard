@@ -80,7 +80,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v89</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v90</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -175,7 +175,10 @@ const TUNE={
 };
 
 // ---------- renderer / scene (Viper look) ----------
-const renderer=new THREE.WebGLRenderer({ canvas:$('c'), antialias:true, powerPreference:'high-performance' });
+// logarithmicDepthBuffer: with near 0.05-0.3 and far 42000, the standard depth buffer has almost no precision
+// left for anything more than a couple hundred metres out — from high altitude, with the ground and runway
+// pushed way out into that starved range, overlapping surfaces swap depth order every frame and flicker/flash.
+const renderer=new THREE.WebGLRenderer({ canvas:$('c'), antialias:true, powerPreference:'high-performance', logarithmicDepthBuffer:true });
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight);
 const scene=new THREE.Scene();
 let FOG=0xaac3d6; scene.fog=new THREE.Fog(FOG,1800,17500);
@@ -1597,14 +1600,39 @@ const BOOM=[]; let puffTex=null;
 function getPuff(){ if(puffTex) return puffTex; const c=document.createElement('canvas'); c.width=c.height=64; const g=c.getContext('2d');
   const gr=g.createRadialGradient(32,32,2,32,32,31); gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(.5,'rgba(255,255,255,.5)'); gr.addColorStop(1,'rgba(255,255,255,0)');
   g.fillStyle=gr; g.fillRect(0,0,64,64); return puffTex=new THREE.CanvasTexture(c); }
+// Real impact, not a soft ball: a short bright flash, several offset puff "stalks" that climb and mushroom
+// out over time (reads as a rising column of dust/spray rather than one disc), dark debris/chips flung out
+// ballistically that actually fall and settle on the ground, and — on land only — a scatter of bright embers.
+// Water impacts (checked via overWater at the strike point) get a paler, faster, quick-falling spray instead
+// of dust, and no embers or lingering smoke.
 function explode(p,big){
-  const sc=big?2.6:1, life=big?2.6:1.6;
-  const fire=new THREE.Mesh(new THREE.SphereGeometry(1,16,12), new THREE.MeshBasicMaterial({ color:0xff7a2e, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false }));
-  fire.position.copy(p); scene.add(fire); BOOM.push({ o:fire, t:0, life, kind:'fire', sc });
-  const light=new THREE.PointLight(0xff8a3a,big?22:8,big?520:260); light.position.copy(p); scene.add(light); BOOM.push({ o:light, t:0, life, kind:'light', sc:big?22:8 });
-  for(let i=0;i<(big?90:40);i++){ const spark=i<(big?26:12), sp=new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:spark?0xffa040:0x262628, transparent:true, depthWrite:false, blending:spark?THREE.AdditiveBlending:THREE.NormalBlending }));
-    sp.position.copy(p); scene.add(sp); BOOM.push({ o:sp, t:0, life:spark?1.2+Math.random():(big?8+Math.random()*6:3+Math.random()*3), kind:spark?'spark':'smoke', sc,
-      v:new V3(Math.random()-.5,Math.random()*0.8+0.2,Math.random()-.5).multiplyScalar(spark?(big?80:45):(big?20:12)) }); }
+  const water=overWater(p.x,p.z);
+  const sc=big?2.6:1, flashLife=(big?2.6:1.6)*0.55;
+  const fire=new THREE.Mesh(new THREE.SphereGeometry(1,16,12), new THREE.MeshBasicMaterial({ color:water?0xdfeeff:0xff7a2e, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false }));
+  fire.position.copy(p); scene.add(fire); BOOM.push({ o:fire, t:0, life:flashLife, kind:'fire', sc });
+  const light=new THREE.PointLight(water?0xbcdcff:0xff8a3a,big?22:8,big?520:260); light.position.copy(p); scene.add(light); BOOM.push({ o:light, t:0, life:flashLife, kind:'light', sc:big?22:8 });
+  // rising column: several vertical "stalks" of stacked puffs, each a little offset from centre and starting a
+  // beat later the higher up it sits, so the whole thing reads as a climbing, broadening volume
+  const stalks=big?10:6, DUST1=water?0xe6f1f7:0x9c8a68, DUST2=water?0xffffff:0x6b5a40;
+  for(let s=0;s<stalks;s++){ const ang=Math.random()*Math.PI*2, rad=Math.random()*(big?6:3), ox=Math.cos(ang)*rad, oz=Math.sin(ang)*rad;
+    const puffs=big?6:4;
+    for(let i=0;i<puffs;i++){ const up=i/puffs, col=Math.random()<0.5?DUST1:DUST2;
+      const sp=new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:col, transparent:true, depthWrite:false, blending:THREE.NormalBlending }));
+      sp.position.set(p.x+ox*(0.3+up), p.y+up*1.2, p.z+oz*(0.3+up)); scene.add(sp);
+      const vy=(water?30:16)*(1-up*0.4)+Math.random()*6, vr=(water?3:7)*(1+up)+Math.random()*4;
+      BOOM.push({ o:sp, t:-up*0.18, life:((water?1.3:3.2)+Math.random()*1.6)*(big?1.3:1), kind:'col', sc:sc*(0.7+up*0.6), water,
+        v:new V3(Math.cos(ang)*vr,vy,Math.sin(ang)*vr) }); }
+  }
+  // debris / spray chips: ballistic, with real gravity, that land and skid to a stop on the ground
+  for(let i=0;i<(big?26:14);i++){ const ang=Math.random()*Math.PI*2, spd=(water?16:10)+Math.random()*(big?30:18),
+      chip=new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:water?0xeaf6ff:0x2a2420, transparent:true, depthWrite:false, blending:water?THREE.AdditiveBlending:THREE.NormalBlending }));
+    chip.position.copy(p); scene.add(chip);
+    BOOM.push({ o:chip, t:0, life:(water?0.9:1.8)+Math.random()*1.2, kind:'chunk', sc:sc*(0.5+Math.random()*0.6), water,
+      v:new V3(Math.cos(ang)*spd,(big?22:14)+Math.random()*14,Math.sin(ang)*spd) }); }
+  // bright embers — land impacts only, water doesn't spark
+  if(!water) for(let i=0;i<(big?26:12);i++){ const sp=new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:0xffa040, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending }));
+    sp.position.copy(p); scene.add(sp); BOOM.push({ o:sp, t:0, life:1.2+Math.random(), kind:'spark', sc,
+      v:new V3(Math.random()-.5,Math.random()*0.8+0.2,Math.random()-.5).multiplyScalar(big?80:45) }); }
 }
 // First-time shader compilation for the explosion materials (additive fireball, point light, additive/normal
 // sprites) used to show up as a stutter on the very first real explosion. Build one of each, invisible far
@@ -1623,13 +1651,26 @@ function warmupFX(){
   for(const o of tmp){ scene.remove(o); if(o.geometry) o.geometry.dispose(); if(o.material) o.material.dispose(); }
 }
 function updateBoom(dt){
-  for(let i=BOOM.length-1;i>=0;i--){ const b=BOOM[i]; b.t+=dt; const k=b.t/b.life;
-    if(k>=1){ scene.remove(b.o); BOOM.splice(i,1); continue; }
+  for(let i=BOOM.length-1;i>=0;i--){ const b=BOOM[i]; b.t+=dt; const k=clamp(b.t/b.life,0,1);
+    if(b.t>=b.life){ scene.remove(b.o); BOOM.splice(i,1); continue; }
     const sc=b.sc||1;
     if(b.kind==='fire'){ b.o.scale.setScalar(sc*(4+k*32)); b.o.material.opacity=1-k; }
     else if(b.kind==='light') b.o.intensity=sc*(1-k);
-    else { b.o.position.addScaledVector(b.v,dt); b.v.multiplyScalar(1-dt*0.9); if(b.kind==='smoke') b.v.y+=dt*2.5;
-      b.o.scale.setScalar(sc*(b.kind==='spark'?3+k*4:6+k*28)); b.o.material.opacity=(b.kind==='spark'?1:0.8)*(1-k); }
+    else if(b.kind==='spark'){ b.o.position.addScaledVector(b.v,dt); b.v.multiplyScalar(1-dt*0.9);
+      b.o.scale.setScalar(sc*(3+k*4)); b.o.material.opacity=1-k; }
+    else if(b.kind==='col'){                                      // rising dust/spray stalk puff (delayed start: b.t can begin negative)
+      if(b.t<0){ b.o.material.opacity=0; continue; }
+      b.o.position.addScaledVector(b.v,dt);
+      b.v.multiplyScalar(1-dt*(b.water?1.5:0.55)); b.v.y+=dt*(b.water?-16:1.0);   // spray falls back fast; dust keeps lofting, slowly
+      b.o.scale.setScalar(sc*(5+k*(b.water?15:30)));
+      b.o.material.opacity=(b.water?0.75:0.55)*(1-k*k);
+    } else if(b.kind==='chunk'){                                  // ballistic debris/spray chip — falls, then skids to a stop
+      b.o.position.addScaledVector(b.v,dt); b.v.y-=dt*28;
+      const gy=surfaceY(b.o.position.x,b.o.position.z);
+      if(b.o.position.y<gy){ b.o.position.y=gy; b.v.multiplyScalar(0.25); if(b.v.y<0) b.v.y=0; }
+      b.o.scale.setScalar(sc*(b.water?2.4:1.4));
+      b.o.material.opacity=(1-k)*(b.water?0.9:1);
+    }
   }
 }
 function crash(title,why){
