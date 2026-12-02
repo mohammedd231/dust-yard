@@ -135,7 +135,7 @@
     <div><b>On foot</b> WASD walk · mouse look · E to board</div>
     <div><b>Flying</b> W nose down · S nose up · A/D bank · Shift/Z throttle</div>
     <div><b>Taxi</b> a little Shift · steer A/D · follow the yellow line to the runway</div>
-    <div><b>G</b> gear · <b>B</b> brakes / speed brake · <b>P</b> drag chute · <b>R</b> runway</div>
+    <div><b>G</b> gear · <b>B</b> wheel brakes (hold) / speed brake in the air (toggle) · <b>P</b> drag chute · <b>R</b> runway</div>
     <div><b>T</b> lock the jet ahead · <b>Space</b> fire AIM-9 (armed jet)</div>
     <div><b>X</b> switch missiles / GUN · <b>Space</b> fire (hold for the gun)</div>
     <div><b>TGP</b> button: targeting pod · <b>arrows</b> move the X · <b>T</b> lock the ground point · <b>Space</b> drop JDAM</div>
@@ -494,7 +494,7 @@ const JETS={
             surfaces:[ ...hsurf('stab',-46,-19.5, 10.3,29, -5.5,1.5, -31,-2.5),                      // all-moving stabilators (separate parts in the mesh)
                        ...hsurf('flap',-11.5,-4.5, 10.6,33, -1.5,2, -4.5,0.35),                    // flaperons
                        rudder(-36.8,11.6,-44.6,30.4),
-                       ...sbrake(-44.8,-34.0,4.3,8.2,4.8) ],                                          // speed brake petals (B in the air)
+                       ...sbrake(-37.2,-30.5,4.9,9.0,5.5) ],                                          // speed brake petals (B in the air)
             gear:gear3(28,'F-16-landingOnLight_7','F-16-landingOff_5') },
   // mission-only: a non-interactive widebody flown by script, never boarded or placed in a hangar
   boeing: { name:'Boeing 787-9', file:'models/fly/boeing787.glb', fit:62.8, rotY:-Math.PI/2 },
@@ -1338,7 +1338,7 @@ function pickStart(key){
 const SURFTEST=(location.search.match(/[?&]st=([pry])/)||[])[1]||null;
 function updateSurfaces(){
   for(const k in HJ){ const J=HJ[k];
-    const sbT=(J===PLANE&&MODE==='flight'&&!P.onGround)?P.brk:0; J.sbk=(J.sbk||0)+(sbT-(J.sbk||0))*0.08;   // petals open with B in the air
+    const sbT=(J===PLANE&&MODE==='flight'&&(!P.onGround||P.sbLatch))?P.brk:0; J.sbk=(J.sbk||0)+(sbT-(J.sbk||0))*0.08;   // petals open with B in the air
     if(J===PLANE&&MODE==='flight') setSurfaces(J, ctrl.pitch, ctrl.roll, rudderIn());
     else if(SURFTEST) setSurfaces(J, SURFTEST==='p'?1:0, SURFTEST==='r'?1:0, SURFTEST==='y'?1:0);
     else setSurfaces(J,0,0,0); }
@@ -1486,7 +1486,7 @@ function up(){ return new V3(0,1,0).applyQuaternion(P.quat); }
 function axes(){ _f.set(0,0,-1).applyQuaternion(P.quat); _u.set(0,1,0).applyQuaternion(P.quat); _r.set(1,0,0).applyQuaternion(P.quat); }
 function syncPlane(){ if(PLANE){ PLANE.obj.position.copy(P.pos); PLANE.obj.quaternion.copy(P.quat); } }
 function placeOnGround(pos,yaw){
-  P.pos.copy(pos); P.vel.set(0,0,0); P.thr=0; P.spd=0; P.brk=0; P.onGround=true; P.quat.setFromAxisAngle(_Y,yaw);
+  P.pos.copy(pos); P.vel.set(0,0,0); P.thr=0; P.spd=0; P.brk=0; P.sbLatch=false; P.onGround=true; P.quat.setFromAxisAngle(_Y,yaw);
   ctrl.pitch=ctrl.roll=ctrl.yaw=0; ramp.p=ramp.r=0;
   if(PLANE&&PLANE.gear){ PLANE.gear.t=PLANE.gear.target=1; applyGear(PLANE.gear); } resetSuspension(PLANE); removeChutes(PLANE); CHS.used=false; CHS.tdAt=0; rearm(PLANE); CMB.lock=null; syncPlane();
 }
@@ -1507,7 +1507,10 @@ function flight(dt){
   const sm=Math.min(1,dt*7); ctrl.pitch+=(ip-ctrl.pitch)*sm; ctrl.roll+=(ir-ctrl.roll)*sm; ctrl.yaw+=(iy-ctrl.yaw)*sm;
   if(keys.ShiftLeft||keys.ShiftRight||thrUp) P.thr=Math.min(1.2,P.thr+dt*0.5);   // Shift / button up (past 1.0 = afterburner)
   if(keys.KeyZ||thrDn) P.thr=Math.max(0,P.thr-dt*0.5);                            // Z / button down
-  const bHeld=!!keys.KeyB; P.brk=clamp(P.brk+(bHeld?1:-1)*dt/0.9,0,1);      // speed-brake panels take ~1 s to open
+  const bHeld=!!keys.KeyB;
+  if(P.onGround&&P.sbLatch&&P.spd<15) P.sbLatch=false;                       // stowed again once you've slowed on the runway
+  const sbWant=P.onGround?(bHeld||!!P.sbLatch):!!P.sbLatch;                  // in the air B toggles the speed brake (stays out)
+  P.brk=clamp(P.brk+(sbWant?1:-1)*dt/0.9,0,1);      // speed-brake panels take ~1 s to open
   const wheelBrake=bHeld&&P.onGround&&gearDown();
   // turbine RPM lags the throttle: ~4-5 s start-up to idle (30%), ~3 s idle->military, faster spool-down
   const rpmT=engineOn?0.3+0.7*Math.min(P.thr,1):0, rate=P.rpm<0.29?0.4:(rpmT>P.rpm?1.0:1.5);
@@ -1759,6 +1762,7 @@ addEventListener('keydown',e=>{ keys[e.code]=1;
   if(e.code==='KeyP'&&!e.repeat) chuteKey();
   if(e.code==='KeyT'&&!e.repeat){ if(TGP.on) tgpLock(); else tryLock(); }
   if(e.code==='Space'&&!e.repeat){ if(TGP.on) dropJDAM(); else if(GUN.on) GUN.held=true; else fireAAM(); }
+  if(e.code==='KeyB'&&!e.repeat&&MODE==='flight'&&!P.onGround){ P.sbLatch=!P.sbLatch; flash(P.sbLatch?'SPEED BRAKE OUT — press B again to stow':'Speed brake in',1.6); }
   if(e.code==='KeyX'&&!e.repeat&&MODE==='flight'){ GUN.on=!GUN.on; GUN.held=false; flash(GUN.on?'GUN selected — hold Space to fire ('+GUN.ammo+' rounds)':'MISSILES selected — T to lock, Space to fire',2); }
   if(e.code==='KeyE'&&MODE==='ground'&&nearJet) board(nearJet);
 });
@@ -1930,7 +1934,7 @@ async function startMission(){
     // you: F-16, in trail behind the formation
     const J=HJ.f16; PLANE=J; currentJet='f16';
     const myPos=boeingPos.clone().addScaledVector(fwd0,-180);
-    P.pos.copy(myPos); P.vel.copy(fwd0).multiplyScalar(spd); P.quat.copy(q0); P.onGround=false; P.thr=0.55; P.rpm=0.6; P.brk=0;
+    P.pos.copy(myPos); P.vel.copy(fwd0).multiplyScalar(spd); P.quat.copy(q0); P.onGround=false; P.thr=0.55; P.rpm=0.6; P.brk=0; P.sbLatch=false;
     ctrl.pitch=ctrl.roll=ctrl.yaw=0; ramp.p=ramp.r=0;
     if(J.gear){ J.gear.t=J.gear.target=0; applyGear(J.gear); }
     if(J.canopy) setCanopy(J.canopy, J.canopy.closed);
