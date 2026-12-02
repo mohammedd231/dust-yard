@@ -1899,26 +1899,35 @@ function emitTireSmoke(J, sc, v, k){
     scene.add(sp);
     TSMOKE.push({ s:sp, side, cx, cy, r:Math.hypot(u,w), a:Math.atan2(w,u), G, rc,
       rT:rc*(0.55+Math.random()*0.9),                                     // the ring radius this puff settles onto
-      drift:sc.rc*0.12, vz:-v*0.08, t:0, life:4.5+Math.random()*2.5, size:sc.size*(0.7+Math.random()*0.6), rot:Math.random()*6 });
+      drift:sc.rc*0.12, vz:-v*0.08, t:0, op:0.22, life:4.5+Math.random()*2.5, size:sc.size*(0.7+Math.random()*0.6), rot:Math.random()*6 });
   }
 }
 function updateTireSmoke(dt){
+  const now=performance.now()/1000;
   for(let i=TSMOKE.length-1;i>=0;i--){
     const p=TSMOKE[i]; p.t+=dt;
+    // cloud vortices (p.air): spin at full speed until 3 s after the jet entered the cloud, then the vortex dies
+    // out and the mist FREEZES in its swirled shape for good — the cloud keeps the vortex pattern carved into it.
+    // (Decay keyed to the cloud-entry time, not each puff's age, so every slice of the tube stops in phase.)
+    const live=p.air?1-smoothT(3,10,now-p.entry):1-0.5*smoothT(1.5,p.life,p.t);
     const r2=Math.max(p.r*p.r,0.01);
     const om=p.G/(2*Math.PI*r2)*(1-Math.exp(-r2/(p.rc*p.rc)));            // Lamb–Oseen angular speed
-    p.a+=om*dt*(p.op?1:1-0.5*smoothT(1.5,p.life,p.t));                           // vortex decays as it ages
-    p.r+=-(p.r-p.rT)*1.1*dt;                                              // entrained in toward its ring radius
-    p.cx+=p.side*p.drift*dt; p.cy=Math.max(RWTOP+p.rc*0.9, p.cy-0.15*dt);  // ground effect: drifts outboard, sinks slightly
+    p.a+=om*dt*live;
+    p.r+=-(p.r-p.rT)*1.1*dt*live;                                         // entrained in toward its ring radius
+    p.cx+=p.side*p.drift*dt; p.cy=Math.max(RWTOP+p.rc*0.9, p.cy-0.15*dt*live);  // drifts outboard, sinks slightly
     p.vz*=Math.exp(-1.5*dt);
+    if(p.air&&live<=0&&p.frozen) continue;                                 // fully settled: nothing left to update
     const u=p.r*Math.cos(p.a), w=p.r*Math.sin(p.a);
     p.s.position.set(p.cx+p.side*u, Math.max(RWTOP+0.2, p.cy+w), p.s.position.z+p.vz*dt);
-    const fadeIn=smoothT(0,0.15,p.t), fade=1-smoothT(p.life*0.45,p.life,p.t);
-    p.s.material.opacity=(p.op||0.32)*fadeIn*fade;
-    const sz=p.size*(1+p.t*0.7); p.s.scale.set(sz,sz,1);
-    p.s.material.rotation=p.rot+p.t*0.5;
+    const fadeIn=smoothT(0,0.15,p.t), fade=p.air?1:1-smoothT(p.life*0.45,p.life,p.t);
+    p.s.material.opacity=p.op*fadeIn*fade;
+    const ag=p.air?Math.min(p.t,10):p.t;                                   // growth/turning stop once frozen
+    const sz=p.size*(1+ag*0.7); p.s.scale.set(sz,sz,1);
+    p.s.material.rotation=p.rot+ag*0.5;
+    if(p.air){ if(live<=0&&p.t>10) p.frozen=true; continue; }               // cloud mist stays forever
     if(p.t>=p.life){ scene.remove(p.s); p.s.material.dispose(); TSMOKE.splice(i,1); }
   }
+  carveCloudStep(dt);
 }
 // ---- a small low cloud sitting on the final approach, and the vortices it reveals ----
 // Like the 787 photo: when a jet on final flies through a patch of mist, the wingtip vortices suck the mist into
@@ -1935,8 +1944,24 @@ function buildApproachCloud(){
     sp.scale.set(sz, sz*(0.55+Math.random()*0.25), 1); scene.add(sp); APP_CLOUD.puffs.push(sp);
   }
 }
+function carveCloud(J, sc){
+  const P=J.obj.position, cy=P.y+sc.wingY, R=sc.halfSpan*1.6+10;
+  for(const c of APP_CLOUD.puffs){
+    if(Math.abs(c.position.z-P.z)>c.scale.x*0.6) continue;
+    const dx=c.position.x-P.x, dy=c.position.y-cy, d=Math.hypot(dx,dy);
+    if(d>=R) continue;
+    const k=(R-d)/Math.max(d,1);                                           // push radially out of the wake, to radius R
+    c.userData.tx=(c.userData.tx??c.position.x)+dx*k*0.5; c.userData.ty=(c.userData.ty??c.position.y)+dy*k*0.5;
+  }
+}
+function carveCloudStep(dt){
+  for(const c of APP_CLOUD.puffs){ if(c.userData.tx===undefined) continue;
+    const f=1-Math.exp(-0.8*dt);                                           // eases out over a couple of seconds, then stays
+    c.position.x+=(c.userData.tx-c.position.x)*f; c.position.y+=(c.userData.ty-c.position.y)*f; }
+}
 function emitAirVortex(st, J, sc, dt){
-  if(TSMOKE.length>2400) return;
+  carveCloud(J, sc);
+  if(TSMOKE.length>3200) return;
   st.cloudT=(st.cloudT||0)+dt; st.vacc=(st.vacc||0)+sc.airRate*dt; const n=Math.floor(st.vacc); st.vacc-=n;
   const P=J.obj.position, rc=sc.rc*1.15, G=sc.spin*2*Math.PI*rc*rc/0.632;
   for(const side of [-1,1]) for(let i=0;i<n;i++){
@@ -1952,7 +1977,7 @@ function emitAirVortex(st, J, sc, dt){
     sp.position.set(cx+side*r*Math.cos(a), cy+r*Math.sin(a), P.z+sc.gearZ+(Math.random()-0.5)*rc*0.5);
     scene.add(sp);
     TSMOKE.push({ s:sp, side, cx, cy, r, a, G, rc, rT:r, drift:0, vz:-st.v*0.05, t:0,
-      life:(tip?3:6)+Math.random()*2.5, size:(tip?0.5:1)*sc.size*1.4*(0.7+Math.random()*0.6), rot:Math.random()*6, op:tip?0.5:0.3 });
+      life:(tip?3:6)+Math.random()*2.5, size:(tip?0.5:1)*sc.size*1.4*(0.7+Math.random()*0.6), rot:Math.random()*6, op:tip?0.32:0.19, air:true, entry:performance.now()/1000-st.cloudT });
   }
 }
 const AIRLINER={ J:null, t:0, phase:'none', td:new V3(RWX,RWTOP,RW_TD_Z), snd:null, tp:0, squat:0, squatV:0 };
