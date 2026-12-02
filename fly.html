@@ -1150,7 +1150,7 @@ const LAND_CLIP={ heavy:{ peak:6.5, ref:140, gain:1.3 }, light:{ peak:5.75, ref:
 // standing 120 m beside the runway just past touchdown, so it already contains the distance, delay, Doppler and
 // whistle. In-game it plays once, timed so its touchdown lands on the real touchdown, comes from where the jet
 // is (direction only), and is only made louder/quieter by how much closer/further you are than that demo spot.
-const F16_DEMO={ td:26.0, spot:new V3(RWX+120, RWTOP+1.7, RW_TD_Z-60) };
+const F16_DEMO={ td:26.0, spot:null };                 // spot is set on first use (RW_TD_Z is declared further down)
 function makeDemoSound(){
   const panner=AC.createPanner(); panner.panningModel='HRTF'; panner.distanceModel='inverse'; panner.rolloffFactor=0; panner.connect(AC.destination);
   const g=AC.createGain(); g.gain.value=1; g.connect(panner);
@@ -1207,6 +1207,7 @@ function updateLandingSound(snd, pos, ttd, spdK){
       const off=F16_DEMO.td-ttd; snd.started=true;
       if(off<buf.duration-0.5){ const s=AC.createBufferSource(); s.buffer=buf; s.connect(snd.g); s.start(now, off); snd.src=s; }
     }
+    if(!F16_DEMO.spot) F16_DEMO.spot=new V3(RWX+120, RWTOP+1.7, RW_TD_Z-60);
     const ratio=clamp(pos.distanceTo(F16_DEMO.spot)/Math.max(1,pos.distanceTo(camera.position)), 0.06, 3);
     snd.g.gain.setTargetAtTime(ratio, now, 0.2);                       // same as the demo at the demo spot, scaled elsewhere
     return;
