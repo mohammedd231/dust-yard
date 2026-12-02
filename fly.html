@@ -641,7 +641,7 @@ function buildJet(gltf, cfg){
   const canopy=setupCanopy(m, cfg.canopy);
   const jetBox=new THREE.Box3().setFromObject(m);          // gear down: lowest point = wheels
   const ab=addAfterburner(m, cfg.exhaust);
-  const lights=addNavLights(m);
+  const lights=addNavLights(m, Math.sin(cfg.rotY!==undefined?cfg.rotY:Math.PI/2)>=0?1:-1);   // rotY +90° = nose +X, -90° = nose -X
   const vapor=addVapor(m);
   if(cfg.paint){ const pt=cfg.paint, done=new Set(); m.traverse(o=>{ if(!o.isMesh||!o.material||done.has(o.material)||!pt.match.test(o.material.name||'')) return; done.add(o.material);
     o.material.metalness=pt.metal; o.material.roughness=pt.rough; if(pt.tint) o.material.color.setRGB(pt.tint[0],pt.tint[1],pt.tint[2]); o.material.needsUpdate=true; }); }
@@ -924,7 +924,7 @@ let glowTex=null;
 function getGlow(){ if(glowTex) return glowTex; const c=document.createElement('canvas'); c.width=c.height=64; const g=c.getContext('2d');
   const gr=g.createRadialGradient(32,32,0,32,32,32); gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(0.18,'rgba(255,255,255,.9)'); gr.addColorStop(0.45,'rgba(255,255,255,.25)'); gr.addColorStop(1,'rgba(255,255,255,0)');
   g.fillStyle=gr; g.fillRect(0,0,64,64); return glowTex=new THREE.CanvasTexture(c); }
-function addNavLights(m){
+function addNavLights(m, nose=1){                 // nose: +1 if the model's nose points +X natively, -1 if -X (Boeing)
   m.updateMatrixWorld(true);
   const S=m.scale.x, v=new V3(); let L=null, R=null, T=null;
   m.traverse(o=>{ if(!o.isMesh||o.material.isShaderMaterial) return; const p=o.geometry.attributes.position;
@@ -933,11 +933,13 @@ function addNavLights(m){
   if(!L) return null;
   const mk=(pos,color,size)=>{ const sp=new THREE.Sprite(new THREE.SpriteMaterial({ map:getGlow(), color, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, fog:false }));
     sp.position.copy(pos).divideScalar(S); sp.userData.size=size/S; sp.scale.setScalar(0); m.add(sp); return sp; };
-  const out=0.12;
+  const out=0.12, k=Math.min(3.5,Math.max(1,(R.z-L.z)/10)), ax=-nose;   // bigger glows on a big airliner; ax = "aft" along model X
+  // with the nose along -X the min-Z wingtip is the RIGHT wing, so swap which tip is red (left) and green (right)
+  const lw=nose>0?L:R, rw=nose>0?R:L, lo=nose>0?-out:out;
   return {
-    red:mk(L.clone().add(new V3(0,0,-out)),0xff2a1a,0.9), green:mk(R.clone().add(new V3(0,0,out)),0x2aff5a,0.9),
-    tail:mk(T.clone().add(new V3(-0.15,-0.1,0)),0xffffff,0.6), beacon:mk(T.clone().add(new V3(0.3,0.12,0)),0xff3020,1.4),
-    strobeL:mk(L.clone().add(new V3(-0.3,0,-out)),0xffffff,2.6), strobeR:mk(R.clone().add(new V3(-0.3,0,out)),0xffffff,2.6) };
+    red:mk(lw.clone().add(new V3(0,0,lo)),0xff2a1a,0.9*k), green:mk(rw.clone().add(new V3(0,0,-lo)),0x2aff5a,0.9*k),
+    tail:mk(T.clone().add(new V3(0.15*ax,-0.1,0)),0xffffff,0.6*k), beacon:mk(T.clone().add(new V3(-0.3*ax,0.12*k,0)),0xff3020,1.4*k),
+    strobeL:mk(lw.clone().add(new V3(0.3*ax,0,lo)),0xffffff,2.6*k), strobeR:mk(rw.clone().add(new V3(0.3*ax,0,-lo)),0xffffff,2.6*k) };
 }
 function navLightsFX(J,on,t){
   const N=J&&J.lights; if(!N) return;
@@ -1924,7 +1926,8 @@ function spawnAirliner(){
   }).catch(()=>{});
 }
 function updateAirliner(dt){
-  const J=AIRLINER.J; if(!J||AIRLINER.phase==='none'||AIRLINER.phase==='done') return;
+  const J=AIRLINER.J; if(!J||AIRLINER.phase==='none') return;
+  if(AIRLINER.phase==='done'){ navLightsFX(J,true,performance.now()/1000); return; }   // keep blinking while it sits on the runway
   if(AIRLINER.phase==='approach'){
     if(stepApproach(AIRLINER, J, dt)){ AIRLINER.phase='rollout'; AIRLINER.t=0; J.obj.position.copy(AIRLINER.td); AIRLINER.squat=0.4; AIRLINER.squatV=0; touchdownChirp(AIRLINER.snd); }
   } else if(AIRLINER.phase==='rollout'){
@@ -1935,6 +1938,7 @@ function updateAirliner(dt){
     J.obj.quaternion.setFromEuler(_mEu.set(pitch,0,0));
     if(stopped){ AIRLINER.phase='done'; stopLandingSound(AIRLINER.snd); setTimeout(()=>{ if(AIRLINER.J){ scene.remove(AIRLINER.J.obj); AIRLINER.J=null; } },9000); }
   }
+  navLightsFX(J,true,performance.now()/1000);                                 // wingtip nav lights + strobes, fin-top beacon and tail light
   setLandingSoundPos(AIRLINER.snd, J.obj.position);
 }
 // A second ambient arrival: an F-16 lands on the same runway about a minute after the airliner —
@@ -1957,7 +1961,8 @@ function spawnF16Lander(){
   }).catch(()=>{});
 }
 function updateF16Land(dt){
-  const J=F16LAND.J; if(!J||F16LAND.phase==='none'||F16LAND.phase==='done') return;
+  const J=F16LAND.J; if(!J||F16LAND.phase==='none') return;
+  if(F16LAND.phase==='done'){ navLightsFX(J,true,performance.now()/1000); return; }
   if(F16LAND.phase==='approach'){
     if(stepApproach(F16LAND, J, dt)){ F16LAND.phase='rollout'; F16LAND.t=0; J.obj.position.copy(F16LAND.td); F16LAND.squat=0.22; F16LAND.squatV=0; touchdownChirp(F16LAND.snd); }
   } else if(F16LAND.phase==='rollout'){
@@ -1972,6 +1977,7 @@ function updateF16Land(dt){
       if(J.chutes&&J.chutes.length) releaseChutes(J,J.velRef);                                // let it flutter loose on the runway rather than vanish with the jet
       setTimeout(()=>{ if(F16LAND.J){ scene.remove(F16LAND.J.obj); F16LAND.J=null; } },8000); }
   }
+  navLightsFX(J,true,performance.now()/1000);
   setLandingSoundPos(F16LAND.snd, J.obj.position);
 }
 function _noop(){
