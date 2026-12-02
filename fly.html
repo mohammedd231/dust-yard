@@ -460,6 +460,7 @@ const JETS={
             // stores: 1 = wingtip rails (AIM-9), 2 = outer launcher (left empty), 3 = mid-wing pylons (2,000 lb JDAM / GBU-31)
             arm:[ { w:'aim9', p:[3,0.35,47.55] }, { w:'jdam', p:[10.2,-6.8,30.6] } ],       // AIM-9 on the outboard side of the tip rail, at wing height
             paint:{ match:/airframe/i, metal:0.2, rough:0.55, tint:[1.5,1.5,1.53] },                     // painted light gull grey, not bare metal
+            livery:'models/fly/f16_heritage.jpg',   // 50th-anniversary heritage scheme (red / white / blue, YF-16 style), painted onto the model's own texture
             seat:{ src:'Object_8', use:'seat', hinge:[56,6.0,0], axis:[1,0,0],                         // ejection seat back + headrest, shrunk in cockpit view
                    cut:[[52.5,0,0,1,0,0],[58.3,0,0,-1,0,0],[0,6.0,0,0,1,0],[0,0,-1.7,0,0,1],[0,0,1.7,0,0,-1]] },
             // canopy actuator / structure right behind the seat: hidden from inside (it sits next to your head)
@@ -630,6 +631,10 @@ function toggleGear(){
 }
 // Build a ready-to-fly jet (surfaces, gear, canopy, flames) from a freshly loaded GLB. Used for the
 // three parked jets and for other pilots' jets online. Returns J with J.obj in the scene at the origin.
+const LIVERY_TEX={};
+function loadLivery(url){
+  return LIVERY_TEX[url]||(LIVERY_TEX[url]=new Promise((res,rej)=>new THREE.TextureLoader().load(url,t=>{ t.flipY=false; res(t); },undefined,rej)));
+}
 function buildJet(gltf, cfg){
   const holder=new THREE.Group(), m=gltf.scene;
   fit(m, cfg.fit);
@@ -643,6 +648,10 @@ function buildJet(gltf, cfg){
   const ab=addAfterburner(m, cfg.exhaust);
   const lights=addNavLights(m, Math.sin(cfg.rotY!==undefined?cfg.rotY:Math.PI/2)>=0?1:-1);   // rotY +90° = nose +X, -90° = nose -X
   const vapor=addVapor(m);
+  if(cfg.livery&&cfg.paint){ const mats=new Set();                                 // swap in the livery texture (same UV layout)
+    m.traverse(o=>{ if(o.isMesh&&o.material&&o.material.map&&cfg.paint.match.test(o.material.name||'')) mats.add(o.material); });
+    loadLivery(cfg.livery).then(t=>{ mats.forEach(mt=>{ const old=mt.map; t.encoding=old.encoding; t.wrapS=old.wrapS; t.wrapT=old.wrapT;
+      t.anisotropy=renderer.capabilities.getMaxAnisotropy(); mt.map=t; mt.color.setRGB(1,1,1); mt.needsUpdate=true; }); }).catch(()=>{}); }
   if(cfg.paint){ const pt=cfg.paint, done=new Set(); m.traverse(o=>{ if(!o.isMesh||!o.material||done.has(o.material)||!pt.match.test(o.material.name||'')) return; done.add(o.material);
     o.material.metalness=pt.metal; o.material.roughness=pt.rough; if(pt.tint) o.material.color.setRGB(pt.tint[0],pt.tint[1],pt.tint[2]); o.material.needsUpdate=true; }); }
   const chuteAt=new THREE.Object3D(); m.add(chuteAt);                               // drag-chute housing: tail cone, just above the nozzle(s)
