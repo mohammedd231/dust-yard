@@ -484,11 +484,14 @@ const JETS={
             // this jet's own interior (seat top + tub) is hidden from inside. Left MFD = horizon (PFD), centre = radar, right = map.
             eye:[3.95,2.48],
             ckBorrow:{ file:'models/fly/typhoon.glb', node:'Object_8', from:[64.8,11.3,0], to:[3.95,2.48,0], s:0.092985,
-                       drop:[60.3,64.4,7.0,99,2.9] },                                   // typhoon-native box (x0,x1,y0,y1,|z|) of its seat top
+                       drop:[60.3,64.4,7.0,99,2.9],                                     // typhoon-native box (x0,x1,y0,y1,|z|) of its seat top
+                       cover:[ { c:[4.7255,2.312,0.1511], w:0.062, h:0.062 } ] },        // blank out its standby attitude ball (not a working instrument)
             ckHide:[ { src:'body_JF-17_0', use:'seatTop', hinge:[3.7,2.2,0], axis:[1,0,0],
                        cut:[[3.45,0,0,1,0,0],[3.95,0,0,-1,0,0],[0,1.35,0,0,1,0],[0,0,-0.43,0,0,1],[0,0,0.43,0,0,-1]] },
                      { src:'body_JF-17_0', use:'tub', hinge:[4.4,2,0], axis:[1,0,0],
-                       cut:[[3.95,0,0,1,0,0],[4.95,0,0,-1,0,0],[0,1.35,0,0,1,0],[0,2.45,0,0,-1,0],[0,0,-0.43,0,0,1],[0,0,0.43,0,0,-1]] } ],
+                       cut:[[3.95,0,0,1,0,0],[4.95,0,0,-1,0,0],[0,1.35,0,0,1,0],[0,2.45,0,0,-1,0],[0,0,-0.43,0,0,1],[0,0,0.43,0,0,-1]] },
+                     { src:'body_JF-17_0', use:'hudBow', hinge:[4.8,2.5,0], axis:[1,0,0],      // this jet's own curved HUD/windscreen bow: it cuts across the borrowed HUD
+                       cut:[[4.68,0,0,1,0,0],[5.05,0,0,-1,0,0],[0,2.44,0,0,1,0],[0,0,-0.32,0,0,1],[0,0,0.32,0,0,-1]] } ],
             cockpit:{ hud:{ c:[4.7497,2.4707,0], w:0.2232, h:0.2139 }, glow:[4.4335,2.3126,0],
               items:[ { k:'pfd', c:[4.7304,2.1754,-0.1931], n:[-0.966,0.259,0], w:0.149, h:0.1325 },
                       { k:'fcr', c:[4.7152,2.1184,0.0083], n:[-0.966,0.259,0], w:0.1398, h:0.1335 },
@@ -744,6 +747,9 @@ function buildJet(gltf, cfg){
       ng.translate(-B.from[0],-B.from[1],-B.from[2]); ng.scale(B.s,B.s,B.s); ng.translate(B.to[0],B.to[1],B.to[2]); ng.computeBoundingSphere();
       const mat=(Array.isArray(src.material)?src.material[0]:src.material).clone(); mat.side=THREE.DoubleSide;
       const mesh=new THREE.Mesh(ng,mat); mesh.visible=false; mesh.renderOrder=1; m.add(mesh); ckShow.push(mesh);
+      for(const cv of (B.cover||[])){ const n=new V3(-0.966,0.259,0).normalize();          // flat panel-coloured plates over dead instruments
+        const pl=new THREE.Mesh(new THREE.PlaneGeometry(cv.w,cv.h), new THREE.MeshLambertMaterial({ color:0x2b2e31, side:THREE.DoubleSide }));
+        pl.position.set(cv.c[0],cv.c[1],cv.c[2]).addScaledVector(n,0.004); pl.quaternion.setFromUnitVectors(new V3(0,0,1),n); pl.visible=false; m.add(pl); ckShow.push(pl); }
     }).catch(()=>{}); }
   return { obj, holder, model:m, surf, ab, gear, canopy, cockpit, lights, name:cfg.name, baseY:holder.position.y,
            chuteAt, chuteN:cfg.chutes||1, chutes:[], velRef:null, eye, seat, ckHide, ckShow, glass, vapor, vk:0, trails:null };
@@ -1777,17 +1783,29 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const CAM={ mode:0, oy:0, op:0, dist:23, hy:0, hp:0, drag:false };
 const _cq1=new Q(), _cq2=new Q(), _cv=new V3(), _cw=new V3();
 function setNear(n){ if(camera.near!==n){ camera.near=n; camera.updateProjectionMatrix(); } }
+// From inside, your own airframe shadows everything around you (the cockpit, the deck behind the seat, the spine), so it all
+// read as black. In cockpit view: your own jet doesn't shadow itself, and a soft fill light rides at your head so the
+// interior and the jet around you show their real colours — like they do from outside. Restored when you leave the cockpit.
+let CK_FILL=null;
+function ckLighting(J, on){
+  if(!J||J.ckLit===on) return; J.ckLit=on;
+  J.obj.traverse(o=>{ if(!o.isMesh) return; if(on){ o.userData.rs=o.receiveShadow; o.receiveShadow=false; } else if(o.userData.rs!==undefined) o.receiveShadow=o.userData.rs; });
+  if(!CK_FILL){ CK_FILL=new THREE.PointLight(0xfff4e6,0,9,1.2); scene.add(CK_FILL); }
+  CK_FILL.intensity=on?0.85:0;
+}
 function updateCam(dt){
   if(!PLANE) return; const f=fwd(), u=up();
   const inCk=CAM.mode===1;
   if(PLANE.seat) PLANE.seat.piv.scale.setScalar(inCk?0.5:1);       // smaller seat from inside, so you can look back over the wing
   if(PLANE.ckHide) for(const h of PLANE.ckHide) h.piv.visible=!inCk;
   if(PLANE.ckShow) for(const o of PLANE.ckShow) o.visible=inCk;          // borrowed cockpit interior: inside view only
+  ckLighting(PLANE, inCk);
   if(PLANE.glass) for(const gm of PLANE.glass) gm.opacity=inCk?Math.min(0.05,gm.userData.op):gm.userData.op;
   if(CAM.mode===1&&PLANE.eye){
     // cockpit: the pilot's eye rides with the airframe (suspension included); the head turns in the jet's frame
     setNear(0.05);
     PLANE.eye.getWorldPosition(camera.position);
+    if(CK_FILL) CK_FILL.position.copy(camera.position).add(_cv.set(0,0.25,0).applyQuaternion(PLANE.holder.getWorldQuaternion(_cq3)));
     PLANE.holder.getWorldQuaternion(camera.quaternion);
     _cq1.setFromAxisAngle(_Y,CAM.hy); _cq2.setFromAxisAngle(_cv.set(1,0,0),CAM.hp);
     camera.quaternion.multiply(_cq1).multiply(_cq2);
