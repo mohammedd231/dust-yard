@@ -1020,10 +1020,11 @@ function makeTrail(){ const pos=new Float32Array(TR_N*2*3), al=new Float32Array(
   const me=new THREE.Mesh(g,mat); me.frustumCulled=false; me.renderOrder=4; scene.add(me);
   return { me, pts:[], pos, al }; }
 const _tw=new V3(), _tr=new V3();
-function stepTrail(T, tip, right, k){
+function stepTrail(T, tip, right, k, ws){
+  ws=ws||1;                                          // width scale (bigger for the airliner)
   T.pts.unshift({ p:tip.clone(), r:right.clone(), k }); if(T.pts.length>TR_N) T.pts.length=TR_N;
   const n=T.pts.length;
-  for(let i=0;i<TR_N;i++){ const q=T.pts[Math.min(i,n-1)], w=0.05+i*0.003, f=(1-i/TR_N);
+  for(let i=0;i<TR_N;i++){ const q=T.pts[Math.min(i,n-1)], w=(0.05+i*0.003)*ws, f=(1-i/TR_N);
     T.pos.set([q.p.x-q.r.x*w,q.p.y-q.r.y*w,q.p.z-q.r.z*w, q.p.x+q.r.x*w,q.p.y+q.r.y*w,q.p.z+q.r.z*w], i*6);
     const a=i<n?q.k*f*f*0.45:0; T.al[i*2]=a; T.al[i*2+1]=a; }
   T.me.geometry.attributes.position.needsUpdate=true; T.me.geometry.attributes.a.needsUpdate=true;
@@ -1042,6 +1043,25 @@ function vaporFX(J, target, dt, t){
     J.lights.green.getWorldPosition(_tw); stepTrail(J.trails[1],_tw,_tr,kt);
     if(kt===0&&J.trails[0].pts.every(q=>q.k===0)){ J.trails.forEach(T=>{ scene.remove(T.me); T.me.geometry.dispose(); T.me.material.dispose(); }); J.trails=null; }
   }
+}
+// Wingtip trails on the ambient landing jets (Boeing + F-16): the same ribbons as above, without the wing
+// vapor sheet. Faint on final, stronger as the nose comes up in the flare (more lift → tighter, wetter tip
+// vortex), then they fade out after touchdown and the ribbons are cleaned up.
+function landerTrails(J, target, dt, ws){
+  if(!J||!J.lights) return;
+  J.tk=(J.tk||0)+(target-(J.tk||0))*Math.min(1,dt*(target>(J.tk||0)?3:1.6));
+  const k=J.tk<0.01?0:J.tk;
+  if(k>0||J.trails){
+    if(!J.trails) J.trails=[makeTrail(),makeTrail()];
+    _tr.set(1,0,0).applyQuaternion(J.obj.quaternion);
+    J.lights.red.getWorldPosition(_tw); stepTrail(J.trails[0],_tw,_tr,k,ws);
+    J.lights.green.getWorldPosition(_tw); stepTrail(J.trails[1],_tw,_tr,k,ws);
+    if(k===0&&J.trails[0].pts.every(q=>q.k===0)) dropTrails(J);
+  }
+}
+function dropTrails(J){ if(!J||!J.trails) return; J.trails.forEach(T=>{ scene.remove(T.me); T.me.geometry.dispose(); T.me.material.dispose(); }); J.trails=null; }
+function landerTrailK(st){                                   // 0.45 on final → ~1 in the flare, by nose-up pitch
+  const c=st.cfg; return 0.45+0.55*clamp((st.tp-c.pApp)/Math.max(1e-3,c.pFlare-c.pApp),0,1);
 }
 function updateVapor(dt){
   const t=performance.now()/1000;
@@ -2129,7 +2149,8 @@ function spawnAirliner(){
 }
 function updateAirliner(dt){
   const J=AIRLINER.J; if(!J||AIRLINER.phase==='none') return;
-  if(AIRLINER.phase==='done'){ navLightsFX(J,true,performance.now()/1000); return; }   // keep blinking while it sits on the runway
+  if(AIRLINER.phase==='done'){ navLightsFX(J,true,performance.now()/1000); landerTrails(J,0,dt,2.6); return; }
+  landerTrails(J, AIRLINER.phase==='approach'?landerTrailK(AIRLINER):0, dt, 2.6);   // keep blinking while it sits on the runway
   if(AIRLINER.phase==='approach'){
     if(stepApproach(AIRLINER, J, dt)){ AIRLINER.phase='rollout'; AIRLINER.t=0; J.obj.position.copy(AIRLINER.td); AIRLINER.squat=0.4; AIRLINER.squatV=0; touchdownChirp(AIRLINER.snd); }
   } else if(AIRLINER.phase==='rollout'){
@@ -2138,7 +2159,7 @@ function updateAirliner(dt){
     // derotation: mains down and nose held up for ~2.5s, then the nosewheel is slowly lowered onto the runway
     const pitch=AIRLINER.t<2.5?AIRLINER.tp:lerp(AIRLINER.tp,0,smoothT(2.5,5,AIRLINER.t));
     J.obj.quaternion.setFromEuler(_mEu.set(pitch,0,0));
-    if(stopped){ AIRLINER.phase='done'; stopLandingSound(AIRLINER.snd); setTimeout(()=>{ if(AIRLINER.J){ scene.remove(AIRLINER.J.obj); AIRLINER.J=null; } },9000); }
+    if(stopped){ AIRLINER.phase='done'; stopLandingSound(AIRLINER.snd); setTimeout(()=>{ if(AIRLINER.J){ dropTrails(AIRLINER.J); scene.remove(AIRLINER.J.obj); AIRLINER.J=null; } },9000); }
   }
   navLightsFX(J,true,performance.now()/1000);                                 // wingtip nav lights + strobes, fin-top beacon and tail light
   updateLandingSound(AIRLINER.snd, J.obj.position, AIRLINER.phase==='approach'?AIRLINER.d/Math.max(1,AIRLINER.v):0,
@@ -2227,7 +2248,8 @@ function spawnF16Lander(){
 }
 function updateF16Land(dt){
   const J=F16LAND.J; if(!J||F16LAND.phase==='none') return;
-  if(F16LAND.phase==='done'){ navLightsFX(J,true,performance.now()/1000); return; }
+  if(F16LAND.phase==='done'){ navLightsFX(J,true,performance.now()/1000); landerTrails(J,0,dt,1); return; }
+  landerTrails(J, F16LAND.phase==='approach'?landerTrailK(F16LAND):0, dt, 1);
   if(F16LAND.phase==='approach'){
     if(stepApproach(F16LAND, J, dt)){ F16LAND.phase='rollout'; F16LAND.t=0; J.obj.position.copy(F16LAND.td); F16LAND.squat=0.22; F16LAND.squatV=0; touchdownChirp(F16LAND.snd); }
   } else if(F16LAND.phase==='rollout'){
@@ -2240,7 +2262,7 @@ function updateF16Land(dt){
     if(!F16LAND.chuteOn&&F16LAND.t>0.5&&CHUTE_SRC){ deployChutes(J); F16LAND.chuteOn=true; }  // real Vipers pop the drag chute right after the mains touch
     if(stopped){ F16LAND.phase='done'; stopLandingSound(F16LAND.snd);
       if(J.chutes&&J.chutes.length) releaseChutes(J,J.velRef);                                // let it flutter loose on the runway rather than vanish with the jet
-      setTimeout(()=>{ if(F16LAND.J){ scene.remove(F16LAND.J.obj); F16LAND.J=null; } },8000); }
+      setTimeout(()=>{ if(F16LAND.J){ dropTrails(F16LAND.J); scene.remove(F16LAND.J.obj); F16LAND.J=null; } },8000); }
   }
   navLightsFX(J,true,performance.now()/1000);
   updateLandingSound(F16LAND.snd, J.obj.position, F16LAND.phase==='approach'?F16LAND.d/Math.max(1,F16LAND.v):0,
