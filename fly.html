@@ -479,16 +479,21 @@ const JETS={
               {n:'Object040_JF-17_0',use:'flap',side:-1,hinge:1},
             ],
             arm:[ { w:'aim9', p:[-1.8,1.5,4.3] }, { w:'jdam', p:[-0.8,1.2,2.3] } ],
-            // cockpit (this model is in metres): eye ahead of the headrest; attitude display left, map right,
-            // radar in the lower centre, the up-front panel's small display, HUD above the panel
+            // cockpit view: this model's own cockpit is very basic, so from inside it borrows the Eurofighter's cockpit
+            // (Typhoon Object_8, its seat top removed), scaled to real size and placed so its eye point sits on this jet's;
+            // this jet's own interior (seat top + tub) is hidden from inside. Left MFD = horizon (PFD), centre = radar, right = map.
             eye:[3.95,2.48],
+            ckBorrow:{ file:'models/fly/typhoon.glb', node:'Object_8', from:[64.8,11.3,0], to:[3.95,2.48,0], s:0.092985,
+                       drop:[60.3,64.4,7.0,99,2.9] },                                   // typhoon-native box (x0,x1,y0,y1,|z|) of its seat top
             ckHide:[ { src:'body_JF-17_0', use:'seatTop', hinge:[3.7,2.2,0], axis:[1,0,0],
-                       cut:[[3.5,0,0,1,0,0],[3.93,0,0,-1,0,0],[0,1.95,0,0,1,0],[0,0,-0.4,0,0,1],[0,0,0.4,0,0,-1]] } ],
-            cockpit:{ hud:{ c:[4.47,2.47,0], w:0.135, h:0.16 }, hudFrame:{ base:2.35, t:0.008 }, glow:[4.3,2.3,0],
-              items:[ { k:'pfd', c:[4.589,2.157,-0.174], n:[-0.958,0.287,0.01], w:0.113, h:0.095 },
-                      { k:'hsd', c:[4.589,2.157,0.188], n:[-0.958,0.287,-0.01], w:0.118, h:0.095 },
-                      { k:'ded', c:[4.517,2.214,0.012], n:[-0.941,-0.34,-0.001], w:0.084, h:0.045 },
-                      { k:'fcr', c:[4.572,2.094,0.013], n:[-0.958,0.287,-0.002], w:0.107, h:0.067 } ] },
+                       cut:[[3.45,0,0,1,0,0],[3.95,0,0,-1,0,0],[0,1.35,0,0,1,0],[0,0,-0.43,0,0,1],[0,0,0.43,0,0,-1]] },
+                     { src:'body_JF-17_0', use:'tub', hinge:[4.4,2,0], axis:[1,0,0],
+                       cut:[[3.95,0,0,1,0,0],[4.95,0,0,-1,0,0],[0,1.35,0,0,1,0],[0,2.45,0,0,-1,0],[0,0,-0.43,0,0,1],[0,0,0.43,0,0,-1]] } ],
+            cockpit:{ hud:{ c:[4.7497,2.4707,0], w:0.2232, h:0.2139 }, glow:[4.4335,2.3126,0],
+              items:[ { k:'pfd', c:[4.7304,2.1754,-0.1931], n:[-0.966,0.259,0], w:0.149, h:0.1325 },
+                      { k:'fcr', c:[4.7152,2.1184,0.0083], n:[-0.966,0.259,0], w:0.1398, h:0.1335 },
+                      { k:'hsd', c:[4.7304,2.1754,0.2186], n:[-0.966,0.259,0], w:0.1425, h:0.1325 },
+                      { k:'ded', c:[4.6141,2.351,0.0005], n:[-0.851,-0.526,0], w:0.1218, h:0.071 } ] },
             gear:{ legs:[ {mesh:'Object024_JF-17_0',              axis:'z', angle: 1.55},   // nose leg folds forward
                           {mesh:'Object023_JF-17_0', where:{zMax:0}, axis:'x', angle:-1.5},  // left main folds inward
                           {mesh:'Object023_JF-17_0', where:{zMin:0}, axis:'x', angle: 1.5} ],
@@ -726,8 +731,22 @@ function buildJet(gltf, cfg){
     if(/hud/i.test(o.material.name)){ o.material.transparent=true; o.material.opacity=0.05; o.material.depthWrite=false; }
     else if(!o.material.transparent) o.material.side=THREE.DoubleSide; });
   if(canopy) setCanopy(canopy, canopy.open);
+  const ckShow=[];
+  if(cfg.ckBorrow){ const B=cfg.ckBorrow;
+    loadGLB(B.file).then(g=>{ g.scene.updateMatrixWorld(true); const src=g.scene.getObjectByName(B.node); if(!src||!src.isMesh) return;
+      let geo=src.geometry.clone().applyMatrix4(src.matrixWorld); if(geo.index) geo=geo.toNonIndexed();
+      const P=geo.attributes.position, d=B.drop, keep=[];
+      for(let i=0;i<P.count;i+=3){ const cx=(P.getX(i)+P.getX(i+1)+P.getX(i+2))/3, cy=(P.getY(i)+P.getY(i+1)+P.getY(i+2))/3, cz=(P.getZ(i)+P.getZ(i+1)+P.getZ(i+2))/3;
+        if(!(cx>d[0]&&cx<d[1]&&cy>d[2]&&cy<d[3]&&Math.abs(cz)<d[4])) keep.push(i); }      // drop its seat top so you can look back
+      const ng=new THREE.BufferGeometry();
+      for(const nm of Object.keys(geo.attributes)){ const a=geo.attributes[nm], sz=a.itemSize, arr=new a.array.constructor(keep.length*3*sz);
+        keep.forEach((i,k)=>{ for(let v=0;v<3;v++) for(let c=0;c<sz;c++) arr[(k*3+v)*sz+c]=a.array[(i+v)*sz+c]; }); ng.setAttribute(nm,new THREE.BufferAttribute(arr,sz,a.normalized)); }
+      ng.translate(-B.from[0],-B.from[1],-B.from[2]); ng.scale(B.s,B.s,B.s); ng.translate(B.to[0],B.to[1],B.to[2]); ng.computeBoundingSphere();
+      const mat=(Array.isArray(src.material)?src.material[0]:src.material).clone(); mat.side=THREE.DoubleSide;
+      const mesh=new THREE.Mesh(ng,mat); mesh.visible=false; mesh.renderOrder=1; m.add(mesh); ckShow.push(mesh);
+    }).catch(()=>{}); }
   return { obj, holder, model:m, surf, ab, gear, canopy, cockpit, lights, name:cfg.name, baseY:holder.position.y,
-           chuteAt, chuteN:cfg.chutes||1, chutes:[], velRef:null, eye, seat, ckHide, glass, vapor, vk:0, trails:null };
+           chuteAt, chuteN:cfg.chutes||1, chutes:[], velRef:null, eye, seat, ckHide, ckShow, glass, vapor, vk:0, trails:null };
 }
 // the three hangar jets, by key
 const HJ={};
@@ -1763,6 +1782,7 @@ function updateCam(dt){
   const inCk=CAM.mode===1;
   if(PLANE.seat) PLANE.seat.piv.scale.setScalar(inCk?0.5:1);       // smaller seat from inside, so you can look back over the wing
   if(PLANE.ckHide) for(const h of PLANE.ckHide) h.piv.visible=!inCk;
+  if(PLANE.ckShow) for(const o of PLANE.ckShow) o.visible=inCk;          // borrowed cockpit interior: inside view only
   if(PLANE.glass) for(const gm of PLANE.glass) gm.opacity=inCk?Math.min(0.05,gm.userData.op):gm.userData.op;
   if(CAM.mode===1&&PLANE.eye){
     // cockpit: the pilot's eye rides with the airframe (suspension included); the head turns in the jet's frame
@@ -2739,14 +2759,16 @@ function crewAct(name,dur){ if(CREW.act!==name){ CREW.act=name; CREW.actT=dur; }
 function updateCrew(dt){
   if(!CREW.obj) return; CREW.t+=dt;
   const J=PLANE||HJ[currentJet]; if(!J) return;
+  if(CREW.mode==='out'&&(CREW.atJet!==J)){ CREW.atJet=J; }
+  crewPlace();                                                     // keep him at the current jet's spot (menu choice, walking, boarding)
   const inJet=(MODE==='flight'||MODE==='boarding');
   if(MODE==='flight'&&!P.onGround){ CREW.wasAir=true; }
   if(MODE==='flight'&&P.onGround&&CREW.wasAir&&CREW.mode!=='in'){ CREW.mode='in'; CREW.stopT=0; CREW.inDone=false; crewPlace(); }
   if(!inJet&&CREW.mode!=='out'){ CREW.mode='out'; CREW.wasAir=false; crewPlace(); }
   if(MODE==='boarding'){ CREW.mode='out'; CREW.saluteOut=false; CREW.passSalute=false; CREW.wasAir=false; crewPlace(); }
   // always face the jet
-  const jp=inJet?P.pos:J.obj.position, cp=CREW.obj.position;
-  const yaw=Math.atan2(jp.x-cp.x, jp.z-cp.z); CREW.obj.rotation.y+=Math.atan2(Math.sin(yaw-CREW.obj.rotation.y),Math.cos(yaw-CREW.obj.rotation.y))*Math.min(1,dt*3);
+  const jp=(J.eye?J.eye.getWorldPosition(_crw):(inJet?P.pos:J.obj.position)), cp=CREW.obj.position;   // look at the pilot's head
+  const yaw=Math.atan2(jp.x-cp.x, jp.z-cp.z); CREW.obj.rotation.y+=Math.atan2(Math.sin(yaw-CREW.obj.rotation.y),Math.cos(yaw-CREW.obj.rotation.y))*Math.min(1,dt*12);
   const T=CREW.t, w=0.5+0.5*Math.sin(T*2*Math.PI*1.1);
   let pose=CREW_POSES.rest;
   if(CREW.actT>0){ CREW.actT-=dt; pose=CREW.act==='salute'?CREW_POSES.salute:CREW.act==='cut'?crewMix(CREW_POSES.cutA,CREW_POSES.cutB,w):CREW_POSES.stopX; if(CREW.actT<=0) CREW.act=null; }
