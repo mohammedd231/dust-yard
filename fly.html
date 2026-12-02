@@ -123,6 +123,7 @@
     <button class="jetbtn" data-jet="f16" aria-pressed="false" type="button">F-16</button>
   </div>
   <button class="jetbtn" id="armbtn" aria-pressed="false" type="button">Armed jet · 2× AIM-9 + 2× 2,000 lb JDAM</button>
+  <button class="jetbtn" id="liverybtn" aria-pressed="false" type="button">F-16 paint · Standard grey</button>
   <button id="go">Walk out to the hangars</button>
   <button id="missionbtn" type="button">Mission: Escort the airliner</button>
   <div id="netmenu"></div>
@@ -631,7 +632,18 @@ function toggleGear(){
 }
 // Build a ready-to-fly jet (surfaces, gear, canopy, flames) from a freshly loaded GLB. Used for the
 // three parked jets and for other pilots' jets online. Returns J with J.obj in the scene at the origin.
-const LIVERY_TEX={};
+const LIVERY_TEX={}, LIVERY_MATS=[];
+let LIVERY_ON=false; try{ LIVERY_ON=localStorage.getItem('dustyard.f16livery')==='heritage'; }catch(e){}   // default: the original grey
+function applyLiveryTo(L){
+  if(!LIVERY_ON){ L.mt.map=L.orig; L.mt.color.setRGB(L.tint[0],L.tint[1],L.tint[2]); L.mt.needsUpdate=true; return; }
+  loadLivery(L.url).then(t=>{ if(!LIVERY_ON) return; t.encoding=L.orig.encoding; t.wrapS=L.orig.wrapS; t.wrapT=L.orig.wrapT;
+    t.anisotropy=renderer.capabilities.getMaxAnisotropy(); L.mt.map=t; L.mt.color.setRGB(1,1,1); L.mt.needsUpdate=true; }).catch(()=>{});
+}
+function setLivery(v){
+  LIVERY_ON=v; try{ localStorage.setItem('dustyard.f16livery',v?'heritage':'standard'); }catch(e){}
+  const b=$('liverybtn'); if(b){ b.setAttribute('aria-pressed',v?'true':'false'); b.textContent='F-16 paint · '+(v?'Heritage (red / white / blue)':'Standard grey'); }
+  LIVERY_MATS.forEach(applyLiveryTo);
+}
 function loadLivery(url){
   return LIVERY_TEX[url]||(LIVERY_TEX[url]=new Promise((res,rej)=>new THREE.TextureLoader().load(url,t=>{ t.flipY=false; res(t); },undefined,rej)));
 }
@@ -648,10 +660,9 @@ function buildJet(gltf, cfg){
   const ab=addAfterburner(m, cfg.exhaust);
   const lights=addNavLights(m, Math.sin(cfg.rotY!==undefined?cfg.rotY:Math.PI/2)>=0?1:-1);   // rotY +90° = nose +X, -90° = nose -X
   const vapor=addVapor(m);
-  if(cfg.livery&&cfg.paint){ const mats=new Set();                                 // swap in the livery texture (same UV layout)
+  if(cfg.livery&&cfg.paint){ const mats=new Set();                                 // optional livery: same UV layout, swapped in/out
     m.traverse(o=>{ if(o.isMesh&&o.material&&o.material.map&&cfg.paint.match.test(o.material.name||'')) mats.add(o.material); });
-    loadLivery(cfg.livery).then(t=>{ mats.forEach(mt=>{ const old=mt.map; t.encoding=old.encoding; t.wrapS=old.wrapS; t.wrapT=old.wrapT;
-      t.anisotropy=renderer.capabilities.getMaxAnisotropy(); mt.map=t; mt.color.setRGB(1,1,1); mt.needsUpdate=true; }); }).catch(()=>{}); }
+    mats.forEach(mt=>{ const L={ mt, orig:mt.map, tint:cfg.paint.tint||[1,1,1], url:cfg.livery }; LIVERY_MATS.push(L); if(LIVERY_ON) applyLiveryTo(L); }); }
   if(cfg.paint){ const pt=cfg.paint, done=new Set(); m.traverse(o=>{ if(!o.isMesh||!o.material||done.has(o.material)||!pt.match.test(o.material.name||'')) return; done.add(o.material);
     o.material.metalness=pt.metal; o.material.roughness=pt.rough; if(pt.tint) o.material.color.setRGB(pt.tint[0],pt.tint[1],pt.tint[2]); o.material.needsUpdate=true; }); }
   const chuteAt=new THREE.Object3D(); m.add(chuteAt);                               // drag-chute housing: tail cone, just above the nozzle(s)
@@ -1298,7 +1309,7 @@ const _fcV=new V3();
 function fwdCam(){ return camera.getWorldDirection(_fcV); }
 function pickStart(key){
   if(!JETS[key]) return; currentJet=key; menuCam(key);
-  document.querySelectorAll('.jetbtn').forEach(b=>b.setAttribute('aria-pressed', b.dataset.jet===key?'true':'false'));
+  document.querySelectorAll('#jetsel .jetbtn').forEach(b=>b.setAttribute('aria-pressed', b.dataset.jet===key?'true':'false'));
   const ab=$('armbtn'); if(ab) ab.textContent='Armed jet · '+JETS[key].name+': 2× AIM-9 + 2× 2,000 lb JDAM';
 }
 // ?st=p / ?st=r / ?st=y freezes a pitch / roll / yaw input on the parked jets (and forces the flame) to eyeball surfaces
@@ -2451,6 +2462,7 @@ function storeMask(J){ if(!J||!J.armed||!J.stores) return 0; let m=0; J.stores.f
 function setArmed(v){ ARMED=v; try{ localStorage.setItem('dustyard.armed',v?'1':'0'); }catch(e){} const b=$('armbtn'); if(b) b.setAttribute('aria-pressed',v?'true':'false');
   for(const k in HJ) if(HJ[k]!==PLANE||MODE==='menu'||MODE==='ground') rearm(HJ[k]); }
 { const b=$('armbtn'); if(b){ b.setAttribute('aria-pressed',ARMED?'true':'false'); b.addEventListener('click',()=>setArmed(!ARMED)); } }
+{ const b=$('liverybtn'); if(b){ setLivery(LIVERY_ON); b.addEventListener('click',()=>setLivery(!LIVERY_ON)); } }
 
 // ---- AIM-9: lock (T), fire (Space), proportional-navigation guidance, smoke trail, launch sound ----
 const CMB={ lock:null, missiles:[], smoke:[], mid:0, tone:null, toneG:null };
@@ -2959,7 +2971,7 @@ async function boot(){
   }catch(e){ showErr(e.message||String(e)); }
 }
 $('go').addEventListener('click', ()=>{ saveName(); enterGround(); });
-document.querySelectorAll('.jetbtn').forEach(b=>b.addEventListener('click',()=>{ if(MODE==='menu') pickStart(b.dataset.jet); }));
+document.querySelectorAll('#jetsel .jetbtn').forEach(b=>b.addEventListener('click',()=>{ if(MODE==='menu') pickStart(b.dataset.jet); }));
 if(/[?&]dbg/.test(location.search)) window.__fly={ FP, P, keys, CAM, toggleGear, HJ, NET, SUS, board:k=>board(HJ[k]), enter:()=>enterGround(),
   get PLANE(){return PLANE;}, get MODE(){return MODE;}, get near(){return nearJet;}, cockpitWorld, pickStart };
 setTimeout(boot,50);
