@@ -1114,8 +1114,8 @@ function loadLandingSounds(){
   initAudio(); if(!AC) return;
   const get=(kind,url)=>{ if(LAND_BUF[kind]||LAND_BUF.loading[kind]) return;
     LAND_BUF.loading[kind]=fetch(url).then(r=>r.arrayBuffer()).then(b=>AC.decodeAudioData(b)).then(buf=>{ LAND_BUF[kind]=buf; }).catch(()=>{}); };
-  get('light','models/fly/sfx/f16_landing.mp3');   // real F-16 landing (from the video); the 787 is synthesized —
-  // boeing_landing.mp3 turned out to be that same F-16 recording, so it isn't used for the airliner
+  get('heavy','models/fly/sfx/boeing_landing.mp3');
+  get('light','models/fly/sfx/f16_landing_demo.mp3');   // the approved F-16 demo track, played exactly as-is
 }
 // Landing sound for the scripted background arrivals — played like the real thing, not a looping track:
 //  • far out on final you hear a synthesized distant jet (low rumble + fan whine), muffled by distance
@@ -1126,8 +1126,19 @@ function loadLandingSounds(){
 //    actual touchdown; the synth crossfades under it, and comes back afterwards spooling down with the rollout.
 //  • everything is positioned in 3D on the jet, so it's loud when it reaches you and fades as it rolls away.
 const LAND_CLIP={ heavy:{ peak:6.5, ref:140, gain:1.3 }, light:{ peak:5.75, ref:70, gain:1.05 } };
+// F-16: the exact approved demo track (36 s, wheels touch at 26.0 s in the file). It was rendered for a listener
+// standing 120 m beside the runway just past touchdown, so it already contains the distance, delay, Doppler and
+// whistle. In-game it plays once, timed so its touchdown lands on the real touchdown, comes from where the jet
+// is (direction only), and is only made louder/quieter by how much closer/further you are than that demo spot.
+const F16_DEMO={ td:26.0, spot:new V3(RWX+120, RWTOP+1.7, RW_TD_Z-60) };
+function makeDemoSound(){
+  const panner=AC.createPanner(); panner.panningModel='HRTF'; panner.distanceModel='inverse'; panner.rolloffFactor=0; panner.connect(AC.destination);
+  const g=AC.createGain(); g.gain.value=1; g.connect(panner);
+  return { demo:true, kind:'light', panner, g, src:null, started:false };
+}
 function makeLandingSound(kind){
   initAudio(); if(!AC) return null;
+  if(kind==='light') return makeDemoSound();
   const C=LAND_CLIP[kind], heavy=kind==='heavy';
   const panner=AC.createPanner(); panner.panningModel='HRTF'; panner.distanceModel='inverse';
   panner.refDistance=C.ref; panner.maxDistance=20000; panner.rolloffFactor=1; panner.connect(AC.destination);
@@ -1170,6 +1181,16 @@ function updateLandingSound(snd, pos, ttd, spdK){
   if(!snd||!AC) return; const now=AC.currentTime, p=snd.panner;
   if(p.positionX){ p.positionX.setTargetAtTime(pos.x,now,0.05); p.positionY.setTargetAtTime(pos.y,now,0.05); p.positionZ.setTargetAtTime(pos.z,now,0.05); }
   else p.setPosition(pos.x,pos.y,pos.z);
+  if(snd.demo){
+    const buf=LAND_BUF.light;
+    if(!snd.started && buf && ttd!==null && ttd<=F16_DEMO.td){
+      const off=F16_DEMO.td-ttd; snd.started=true;
+      if(off<buf.duration-0.5){ const s=AC.createBufferSource(); s.buffer=buf; s.connect(snd.g); s.start(now, off); snd.src=s; }
+    }
+    const ratio=clamp(pos.distanceTo(F16_DEMO.spot)/Math.max(1,pos.distanceTo(camera.position)), 0.06, 3);
+    snd.g.gain.setTargetAtTime(ratio, now, 0.2);                       // same as the demo at the demo spot, scaled elsewhere
+    return;
+  }
   const dist=pos.distanceTo(camera.position), dly=Math.min(19.5, dist/343);
   if(!snd.init){ snd.delay.delayTime.setValueAtTime(dly,now); if(snd.wh) snd.wh.wd.delayTime.setValueAtTime(dly,now); snd.init=true; }
   else { snd.delay.delayTime.setTargetAtTime(dly, now, 0.3); if(snd.wh) snd.wh.wd.delayTime.setTargetAtTime(dly, now, 0.3); }   // sound travel time → Doppler
@@ -1192,14 +1213,16 @@ function updateLandingSound(snd, pos, ttd, spdK){
 }
 function setLandingSoundPos(snd,pos){ updateLandingSound(snd,pos,null,1); }
 function touchdownChirp(snd){                                                          // short tyre screech at the moment the mains hit
-  if(!snd||!AC) return; const now=AC.currentTime;
+  if(!snd||!AC||snd.demo) return;                                                      // (the F-16 demo track has its own) const now=AC.currentTime;
   const s=AC.createBufferSource(); s.buffer=noiseBuf(false);
   const f=AC.createBiquadFilter(); f.type='bandpass'; f.frequency.value=snd.heavy?900:1300; f.Q.value=2.5;
   const g=AC.createGain(); g.gain.setValueAtTime(0,now); g.gain.linearRampToValueAtTime(snd.heavy?0.5:0.35,now+0.03); g.gain.setTargetAtTime(0,now+0.12,0.12);
   s.connect(f); f.connect(g); g.connect(snd.master); s.start(now); s.stop(now+1.2);
 }
 function stopLandingSound(snd){
-  if(!snd||!AC) return; try{
+  if(!snd||!AC) return;
+  if(snd.demo){ try{ snd.g.gain.setTargetAtTime(0, AC.currentTime+4, 1.5); setTimeout(()=>{ try{ if(snd.src) snd.src.stop(); snd.panner.disconnect(); }catch(e){} }, 12000); }catch(e){} return; }   // let the track finish
+  try{
     const wait=snd.delay.delayTime.value;                                              // the last of it is still travelling to you
     snd.master.gain.setTargetAtTime(0, AC.currentTime+wait, 1.2);
     if(snd.wh) snd.wh.wg.gain.setTargetAtTime(0, AC.currentTime+wait, 1.2);
