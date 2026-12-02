@@ -127,6 +127,7 @@
   <button id="go">Walk out to the hangars</button>
   <button id="missionbtn" type="button">Mission: Escort the airliner</button>
   <div id="netmenu"></div>
+  <div style="font-size:11px;opacity:.5">Patriot SAM model: “MIM-104 Patriot Air Defense System” by Muhamad Mirza Arrafi, Sketchfab, CC BY 4.0</div>
   <div class="keys">
     <div><b>On foot</b> WASD walk · mouse look · E to board</div>
     <div><b>Flying</b> W nose down · S nose up · A/D bank · Shift/Z throttle</div>
@@ -2602,6 +2603,103 @@ function updateCombat(dt){
     const t='AIM-9 ×'+n9+' · JDAM ×'+nb+(locked?' · <b>LOCK</b>':' · T to lock'); if(wp.dataset.t!==t){ wp.dataset.t=t; wp.innerHTML=t; } }
   seekerTone(locked&&armed&&PLANE.stores.some(s=>s.w==='aim9'&&s.on));
 }
+// ---------- SAM threat: an MIM-104 Patriot launcher on the island ~18 km east of the field ----------
+// 3D model: "MIM-104 Patriot Air Defense System" by Muhamad Mirza Arrafi (sketchfab.com/nazidefenseforceofficial), CC BY 4.0.
+// How it fights, and how you beat it:
+//  · its radar sees you inside 14 km — but only if you're more than ~70 m above the ground and no terrain is in the way;
+//  · it tracks you for ~3 s (RWR warning), then fires one missile (launch warning, big smoke trail); 10 s between shots;
+//  · the missile is radar-guided: it only steers while the radar still sees you — get low or put a hill between you and
+//    the island and it flies blind;
+//  · it hits anything flying steady; but a hard break (> 6 g held ~0.8 s) in the last ~2.5 s before it arrives is more
+//    than its endgame can follow, and it overshoots. It also slows after its 6 s motor burns out. Fuse: 12 m.
+const SAM={ grp:null, model:null, site:new V3(16640,0,7480), radar:new V3(), launchL:new V3(75,680,0), state:'idle', t:0, cool:0,
+  range:14000, minAGL:70, msl:null, beepT:0 };
+const _sv1=new V3(), _sv2=new V3(), _sv3=new V3(), _sv4=new V3(), _sv5=new V3();
+function buildSam(){
+  loadGLB('models/fly/patriot.glb').then(g=>{
+    const m=g.scene; m.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; } });
+    fit(m, 11); groundObj(m);                                           // ~11 m semitrailer launcher
+    const grp=new THREE.Group(); grp.add(m);
+    const x=SAM.site.x, z=SAM.site.z, gy=groundAt(x,z);
+    grp.position.set(x, gy, z);
+    const dx=-x, dz=-z, L=Math.hypot(dx,dz); grp.rotation.y=Math.atan2(-dz/L, dx/L);   // raised canisters face the airbase
+    scene.add(grp); SAM.grp=grp; SAM.model=m; SAM.site.y=gy; SAM.radar.set(x, gy+9, z);
+  }).catch(()=>{});
+}
+function samSees(){
+  if(!SAM.grp||MODE!=='flight'||P.onGround) return false;
+  if(P.pos.distanceTo(SAM.radar)>SAM.range) return false;
+  if(P.pos.y-groundAt(P.pos.x,P.pos.z)<SAM.minAGL) return false;      // too low: lost in ground clutter
+  for(let i=1;i<28;i++){ const k=i/28, x=lerp(SAM.radar.x,P.pos.x,k), z=lerp(SAM.radar.z,P.pos.z,k), y=lerp(SAM.radar.y,P.pos.y,k);
+    if(groundAt(x,z)>y) return false; }                                 // terrain in the way
+  return true;
+}
+function samBeep(f,dur,vol){ if(!AC) return; const t=AC.currentTime, o=AC.createOscillator(), g=AC.createGain(); o.frequency.value=f;
+  g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(vol||0.1,t+0.01); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.connect(g).connect(AC.destination); o.start(t); o.stop(t+dur+0.02); }
+function samLaunch(){
+  const p=SAM.model.localToWorld(SAM.launchL.clone());
+  const dir=new V3(Math.cos(0.66),Math.sin(0.66),0).applyQuaternion(SAM.grp.quaternion).normalize();   // up the raised canister
+  let mesh;
+  if(WPN.tpl&&WPN.tpl.aim9){ mesh=new THREE.Mesh(WPN.tpl.aim9.geo,WPN.tpl.aim9.mat); mesh.scale.setScalar(1.8); }   // ~5 m missile
+  else mesh=new THREE.Mesh(new THREE.CylinderGeometry(0.22,0.22,5.3,8).rotateZ(Math.PI/2), new THREE.MeshLambertMaterial({ color:0xe8e8e0 }));
+  const flame=new THREE.Sprite(new THREE.SpriteMaterial({ map:getGlow(), color:0xffc070, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending }));
+  flame.scale.setScalar(4.5); scene.add(mesh); scene.add(flame);
+  SAM.msl={ pos:p.clone(), prev:p.clone(), vel:dir.multiplyScalar(45), t:0, mesh, flame, a:new V3(), emitD:0, minD:1e9, brk:0, beaten:false };
+  missileSound(p); warnBeep(); flash('⚠ SAM LAUNCH — Patriot from the island! Break hard as it closes, or get below 70 m',4);
+}
+function samEnd(hit){
+  const M=SAM.msl; if(!M) return; SAM.msl=null; SAM.cool=10;
+  scene.remove(M.mesh); scene.remove(M.flame); M.flame.material.dispose(); explode(M.pos.clone());
+  if(hit){ crash('Shot down by a Patriot SAM','The missile from the island got you. Stay under ~70 m above the ground, keep a hill between you and the island, or stay over 14 km away. If one is fired at you, turn hard across its path just before it arrives.'); }
+  else if(MODE==='flight') flash('SAM defeated — the missile missed',2.5);
+}
+function samStep(dt, seen){
+  const M=SAM.msl; M.t+=dt; const T=M.t, sp=Math.max(M.vel.length(),1), dir=_sv1.copy(M.vel).divideScalar(sp);
+  const acc=_sv2.set(0,-G0,0);
+  if(T<6) acc.addScaledVector(dir, T<0.8?260:200);                                 // boost, then sustainer, ~6 s
+  acc.addScaledVector(dir,-2.4e-5*clamp(rhoAt(M.pos.y)/1.225,0.1,1)*sp*sp);           // drag: slows down once the motor is out
+  const tg=MODE==='flight'?P:null, cmd=_sv3.set(0,0,0);
+  if(T<=0.7) cmd.set(0,G0,0);                                                       // straight up the rail first
+  else if(tg&&seen&&!M.beaten){                                                      // proportional navigation, radar-guided
+    const r=_sv4.subVectors(tg.pos,M.pos), dist=Math.max(r.length(),1), vr=_sv5.subVectors(tg.vel,M.vel);
+    // endgame: a hard break (> 6 g) held for ~0.8 s in the last 2.5 s before it arrives is more than it can follow
+    const closing=-vr.dot(r)/dist, tgo=dist/Math.max(closing,1);
+    if(tgo<2.5){ M.brk=(M.brk||0)+((P.g||1)>6?dt:0); if(M.brk>0.8){ M.beaten=true; if(MODE==='flight') flash('Missile can\'t follow your break!',1.5); } }
+    const om=new V3().crossVectors(r,vr).divideScalar(dist*dist);
+    cmd.crossVectors(om,M.vel).multiplyScalar(3.6); cmd.y+=G0; cmd.addScaledVector(dir,-cmd.dot(dir));
+    if(cmd.length()>25*G0) cmd.setLength(25*G0);
+  }
+  M.a.lerp(cmd, Math.min(1,dt/0.3));                                                // ~0.3 s steering lag
+  acc.add(M.a);
+  M.prev.copy(M.pos); M.vel.addScaledVector(acc,dt); M.pos.addScaledVector(M.vel,dt);
+  if(tg){ // proximity fuse over this step, then "passed you" check
+    const a0=_sv4.copy(M.prev).sub(tg.pos).addScaledVector(tg.vel,dt), a1=_sv5.copy(M.pos).sub(tg.pos), dd=a1.clone().sub(a0);
+    const u=clamp(-a0.dot(dd)/Math.max(dd.lengthSq(),1e-6),0,1); if(a0.addScaledVector(dd,u).length()<12){ samEnd(true); return; }
+    const d=M.pos.distanceTo(tg.pos); if(d<M.minD) M.minD=d; else if(M.minD<3000&&d>M.minD+300){ samEnd(false); return; }
+  }
+  if(M.pos.y<groundAt(M.pos.x,M.pos.z)+1||T>34){ samEnd(false); return; }
+  // visuals: body along velocity, motor flame, a thick smoke trail while the motor burns
+  const vd=_sv4.copy(M.vel).normalize();
+  M.mesh.position.copy(M.pos); M.mesh.quaternion.setFromUnitVectors(_sv1.set(1,0,0),vd);
+  const burn=T<6; M.flame.visible=burn; M.flame.position.copy(M.pos).addScaledVector(vd,-3.2); M.flame.material.opacity=0.75+Math.random()*0.25;
+  M.emitD+=M.vel.length()*dt; const gap=burn?3.5:12;
+  while(M.emitD>gap){ M.emitD-=gap; emitSmoke(_sv1.copy(M.pos).addScaledVector(vd,-3-M.emitD), burn); }
+}
+function updateSam(dt){
+  if(!SAM.grp) return;
+  const seen=samSees();
+  if(SAM.msl){ samStep(dt,seen); if(SAM.msl&&MODE==='flight'){ SAM.beepT-=dt; if(SAM.beepT<=0){ SAM.beepT=0.45; samBeep(1600,0.12,0.09); } } }
+  if(SAM.cool>0) SAM.cool-=dt;
+  if(seen){
+    if(SAM.state==='idle'){ SAM.state='track'; SAM.t=0; flash('⚠ RWR: Patriot SAM radar has you (island, east). Get below 70 m, hide behind terrain, or leave its 14 km circle',4);
+      samBeep(900,0.18,0.08); setTimeout(()=>samBeep(1200,0.18,0.08),220); }
+    SAM.t+=dt;
+    if(!SAM.msl&&SAM.cool<=0&&SAM.t>3) samLaunch();
+  } else if(SAM.state==='track'){
+    SAM.state='idle'; if(MODE==='flight') flash(SAM.msl?'SAM radar lost you — its missile is flying blind':'SAM radar lost you',2.2);
+  }
+}
 // sounds: launch roar (noise through band-pass + rumble), the AIM-9 lock growl, a missile-warning beep
 let msNoise=null;
 function getNoise(){ if(msNoise||!AC) return msNoise; msNoise=AC.createBuffer(1,AC.sampleRate*3,AC.sampleRate); const d=msNoise.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1; return msNoise; }
@@ -2946,7 +3044,7 @@ function frame(t){
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateMission(dt); updateCam(dt); hud(); }
   else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
-  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateRadio(); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt);
+  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateRadio(); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateSam(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   tgpRender();
   renderer.render(scene,camera);
@@ -2968,7 +3066,7 @@ async function boot(){
     warmupFX();                 // compile the explosion shaders now, not during the first real crash/hit
     requestAnimationFrame(frame);
     $('load').hidden=true; $('menu').hidden=false;
-    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(loadLandingSounds,50); setTimeout(buildApproachCloud,1500); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000);
+    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(buildSam,4000); setTimeout(loadLandingSounds,50); setTimeout(buildApproachCloud,1500); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000);
     netInit();
   }catch(e){ showErr(e.message||String(e)); }
 }
