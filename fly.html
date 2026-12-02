@@ -130,6 +130,7 @@
   <button id="go">Walk out to the hangars</button>
   <button id="missionbtn" type="button">Mission: Escort the airliner</button>
   <div id="netmenu"></div>
+  <div style="font-size:11px;opacity:.5">Ground crew model: “Solider” by FoFLaFe, Sketchfab, CC BY 4.0 (helmet and armour removed, rigged for marshalling)</div>
   <div style="font-size:11px;opacity:.5">Patriot SAM model: “MIM-104 Patriot Air Defense System” by Muhamad Mirza Arrafi, Sketchfab, CC BY 4.0</div>
   <div class="keys">
     <div><b>On foot</b> WASD walk · mouse look · E to board</div>
@@ -2636,6 +2637,80 @@ function updateCombat(dt){
     const t='AIM-9 ×'+n9+' · JDAM ×'+nb+(locked?' · <b>LOCK</b>':' · T to lock')+' · X: gun'; if(wp.dataset.t!==t){ wp.dataset.t=t; wp.innerHTML=t; } }
   seekerTone(locked&&armed&&PLANE.stores.some(s=>s.w==='aim9'&&s.on));
 }
+// ---------- ground crew: a marshaller who sees you out of the parking spot and waves you back in ----------
+// Model: "Solider" by FoFLaFe (sketchfab.com/FoFLaFe), CC BY 4.0 — helmet and armour removed, face mask, sunglasses,
+// headset and boom mic kept, and rigged here with shoulder / elbow / wrist bones (models/fly/crew.glb).
+// Arm poses are given as directions in his body frame (+x = his left, +y up, +z = forward, toward the jet):
+// [upper-arm direction, forearm direction] per arm; the bones are solved to point that way, then eased there.
+const CREW_POSES={ idle:{ L:[[0.12,-0.98,0.06],[0.06,-0.95,0.28]], R:[[-0.12,-0.98,0.06],[-0.06,-0.95,0.28]] }, rest:{ L:[[0.12,-0.95,-0.28],[-0.93,0.10,-0.30]], R:[[-0.12,-0.95,-0.28],[0.93,0.10,-0.30]] }, stopX:{ L:[[0.45,0.88,0.12],[-0.72,0.68,0.12]], R:[[-0.45,0.88,0.12],[0.72,0.68,0.12]] }, salute:{ L:[[0.12,-0.98,0.06],[0.06,-0.95,0.28]], R:[[-0.86,0.12,0.42],[0.72,0.62,-0.12]] },
+  aheadA:{ L:[[0.60,0.70,0.35],[0.12,0.98,-0.12]], R:[[-0.60,0.70,0.35],[-0.12,0.98,-0.12]] }, aheadB:{ L:[[0.60,0.70,0.35],[0.35,0.55,0.76]], R:[[-0.60,0.70,0.35],[-0.35,0.55,0.76]] },
+  slowA:{ L:[[0.35,-0.55,0.76],[0.25,-0.45,0.86]], R:[[-0.35,-0.55,0.76],[-0.25,-0.45,0.86]] },
+  slowB:{ L:[[0.35,-0.55,0.76],[0.25,-0.08,0.97]], R:[[-0.35,-0.55,0.76],[-0.25,-0.08,0.97]] },
+  cutA:{ L:[[0.12,-0.98,0.06],[0.06,-0.95,0.28]], R:[[-0.55,-0.10,0.83],[0.95,0.30,0.05]] }, cutB:{ L:[[0.12,-0.98,0.06],[0.06,-0.95,0.28]], R:[[-0.55,-0.10,0.83],[0.55,0.30,0.78]] },
+  armOutL:[[1,0.05,0.08],[1,0.05,0.08]], armOutR:[[-1,0.05,0.08],[-1,0.05,0.08]] };
+const CREW={ obj:null, b:{}, bind:{}, mode:'out', act:null, actT:0, t:0, saluteOut:false, passSalute:false, stopT:0, wasAir:false };
+const _crq1=new Q(), _crq2=new Q(), _crq3=new Q(), _crv=new V3(), _crw=new V3();
+function buildCrew(){
+  loadGLB('models/fly/crew.glb').then(g=>{
+    const m=g.scene; m.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true; o.frustumCulled=false; } });
+    for(const n of ['ShoulderL','ElbowL','WristL','ShoulderR','ElbowR','WristR']) CREW.b[n]=m.getObjectByName(n);
+    if(!CREW.b.ShoulderL||!CREW.b.ElbowL){ return; }
+    for(const s of 'LR') CREW.bind[s]={ d0:CREW.b['Elbow'+s].position.clone().normalize(), d1:CREW.b['Wrist'+s].position.clone().normalize() };
+    scene.add(m); CREW.obj=m; crewPlace(); crewSetPose(CREW_POSES.rest,1);
+  }).catch(()=>{});
+}
+function crewArm(s, ut, ft, k){                          // point the upper arm along ut and the forearm along ft (body frame)
+  const B=CREW.bind[s], sh=CREW.b['Shoulder'+s], el=CREW.b['Elbow'+s];
+  const qs=_crq1.setFromUnitVectors(B.d0,_crv.fromArray(ut).normalize());
+  const r=_crq2.setFromUnitVectors(_crw.copy(B.d1).applyQuaternion(qs),_crv.fromArray(ft).normalize());
+  const qe=_crq3.copy(qs).invert().multiply(r).multiply(qs);
+  sh.quaternion.slerp(qs,k); el.quaternion.slerp(qe,k);
+}
+function crewSetPose(p,k){ crewArm('L',p.L[0],p.L[1],k); crewArm('R',p.R[0],p.R[1],k); }
+function crewMix(a,b,t){ return { L:a.L.map((v,i)=>v.map((q,j)=>q+(b.L[i][j]-q)*t)), R:a.R.map((v,i)=>v.map((q,j)=>q+(b.R[i][j]-q)*t)) }; }
+function crewPlace(){                                   // where he stands for this phase, relative to your jet's parking spot
+  const J=PLANE||HJ[currentJet]; if(!J||!CREW.obj) return;
+  const turnRight=J.park.pos.z>-200;                    // taxi line runs to the taxiway at z = -200: north = the pilot's right
+  CREW.turnRight=turnRight;
+  const p=CREW.mode==='in'? parkPt(J,0,0,14)                 // behind the spot: in front of you as you taxi back in
+                         : parkPt(J,turnRight?-9:9,0,-22);   // ahead of the nose, off to the side away from the turn
+  CREW.obj.position.set(p.x, surfaceY(p.x,p.z), p.z);
+}
+function crewAct(name,dur){ if(CREW.act!==name){ CREW.act=name; CREW.actT=dur; } }
+function updateCrew(dt){
+  if(!CREW.obj) return; CREW.t+=dt;
+  const J=PLANE||HJ[currentJet]; if(!J) return;
+  const inJet=(MODE==='flight'||MODE==='boarding');
+  if(MODE==='flight'&&!P.onGround){ CREW.wasAir=true; }
+  if(MODE==='flight'&&P.onGround&&CREW.wasAir&&CREW.mode!=='in'){ CREW.mode='in'; CREW.stopT=0; CREW.inDone=false; crewPlace(); }
+  if(!inJet&&CREW.mode!=='out'){ CREW.mode='out'; CREW.wasAir=false; crewPlace(); }
+  if(MODE==='boarding'){ CREW.mode='out'; CREW.saluteOut=false; CREW.passSalute=false; CREW.wasAir=false; crewPlace(); }
+  // always face the jet
+  const jp=inJet?P.pos:J.obj.position, cp=CREW.obj.position;
+  const yaw=Math.atan2(jp.x-cp.x, jp.z-cp.z); CREW.obj.rotation.y+=Math.atan2(Math.sin(yaw-CREW.obj.rotation.y),Math.cos(yaw-CREW.obj.rotation.y))*Math.min(1,dt*3);
+  const T=CREW.t, w=0.5+0.5*Math.sin(T*2*Math.PI*1.1);
+  let pose=CREW_POSES.rest;
+  if(CREW.actT>0){ CREW.actT-=dt; pose=CREW.act==='salute'?CREW_POSES.salute:CREW.act==='cut'?crewMix(CREW_POSES.cutA,CREW_POSES.cutB,w):CREW_POSES.stopX; if(CREW.actT<=0) CREW.act=null; }
+  else if(MODE==='flight'&&P.onGround&&CREW.mode==='out'){
+    const loc=parkLocal(J,P.pos), along=-loc.z;          // how far the jet has rolled out from its spot
+    if(!CREW.saluteOut){ if(P.rpm>0.27){ CREW.saluteOut=true; crewAct('salute',2.6); } }
+    else if(along>20&&!CREW.passSalute){ CREW.passSalute=true; crewAct('salute',3); }   // salute as you go past
+    else if(along>27) pose=CREW_POSES.rest;
+    else if(P.spd>7) pose=crewMix(CREW_POSES.slowA,CREW_POSES.slowB,w);
+    else if(along>9){ const ah=crewMix(CREW_POSES.aheadA,CREW_POSES.aheadB,w);                                // turn toward the taxiway:
+      pose=CREW.turnRight?{ L:CREW_POSES.armOutL, R:ah.R }:{ L:ah.L, R:CREW_POSES.armOutR }; }                // arm out on the pilot's turn side, other hand beckons
+    else pose=crewMix(CREW_POSES.aheadA,CREW_POSES.aheadB,w);
+  }
+  else if(MODE==='flight'&&P.onGround&&CREW.mode==='in'){
+    const d=Math.hypot(P.pos.x-J.park.pos.x,P.pos.z-J.park.pos.z);
+    if(CREW.inDone) pose=CREW_POSES.rest;
+    else if(d>160) pose=CREW_POSES.rest;
+    else if(d>4.5){ pose=P.spd>(d<30?3.5:7)?crewMix(CREW_POSES.slowA,CREW_POSES.slowB,w):crewMix(CREW_POSES.aheadA,CREW_POSES.aheadB,w); CREW.stopT=0; }
+    else { pose=CREW_POSES.stopX;                                                 // X with both arms: STOP, you're parked
+      if(P.spd<0.4){ CREW.stopT+=dt; if(CREW.stopT>1.6){ CREW.inDone=true; crewAct('cut',4); setTimeout(()=>crewAct('salute',2.6),4100); } } }
+  }
+  crewSetPose(pose, Math.min(1,dt*7));
+}
 // ---------- SAM threat: an MIM-104 Patriot launcher on the island ~18 km east of the field ----------
 // 3D model: "MIM-104 Patriot Air Defense System" by Muhamad Mirza Arrafi (sketchfab.com/nazidefenseforceofficial), CC BY 4.0.
 // How it fights, and how you beat it:
@@ -3184,7 +3259,7 @@ function frame(t){
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateMission(dt); updateCam(dt); hud(); }
   else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
-  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateRadio(); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateGun(dt); updateSam(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt);
+  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateRadio(); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateGun(dt); updateSam(dt); updateCrew(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   tgpRender();
   renderer.render(scene,camera);
@@ -3206,7 +3281,7 @@ async function boot(){
     warmupFX();                 // compile the explosion shaders now, not during the first real crash/hit
     requestAnimationFrame(frame);
     $('load').hidden=true; $('menu').hidden=false;
-    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(buildSam,4000); setTimeout(loadLandingSounds,50); setTimeout(buildApproachCloud,1500); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000);
+    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(buildSam,4000); setTimeout(buildCrew,1500); setTimeout(loadLandingSounds,50); setTimeout(buildApproachCloud,1500); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000);
     netInit();
   }catch(e){ showErr(e.message||String(e)); }
 }
