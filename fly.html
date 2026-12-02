@@ -893,11 +893,20 @@ function drawHSD(g,W,H,s,live){
   const map=(x,z)=>[(x-P.pos.x)*k,(z-P.pos.z)*k];
   g.strokeStyle=GRN; g.lineWidth=2; { const a=map(-RW_W/2,-RW_LEN/2), b=map(RW_W/2,RW_LEN/2); g.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1]); }   // runway 36
   g.lineWidth=1; g.strokeStyle=GRN2; { const a=map(APRON.x0,APRON.z0), b=map(APRON.x1,APRON.z1); g.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1]); }
+  { // always-on HOME pointer to the Runway 36 threshold: on the map when it's in range, pinned to the edge when not
+    const q=map(RW_START.x,RW_START.z), d=Math.hypot(q[0],q[1]), edge=d>R*0.92, k2=edge?R*0.92/d:1, hx=q[0]*k2, hy=q[1]*k2;
+    g.strokeStyle='#4fd8ff'; g.setLineDash([4,4]); g.lineWidth=1.2; g.beginPath(); g.moveTo(0,0); g.lineTo(hx,hy); g.stroke(); g.setLineDash([]);
+    g.save(); g.translate(hx,hy); g.rotate(h); g.fillStyle='#4fd8ff'; g.strokeStyle='#4fd8ff'; g.lineWidth=2;
+    g.beginPath(); g.moveTo(0,-7); g.lineTo(7,0); g.lineTo(0,7); g.lineTo(-7,0); g.closePath(); edge?g.stroke():g.fill();
+    txt(g,'RWY',0,-14,10,'center','#4fd8ff'); g.restore(); }
   for(const r of NET.remotes.values()){ if(!(r.m==='f'||r.m==='b'||r.m==='g')) continue; const q=map(r.shown.x,r.shown.z);
     g.save(); g.translate(q[0],q[1]); g.rotate(h); g.fillStyle=r.m==='g'?'#ffffff':'#ffd23f'; g.beginPath(); g.arc(0,0,4,0,Math.PI*2); g.fill(); txt(g,r.n.slice(0,8),0,-11,10,'center','#ffd23f'); g.restore(); }
   g.restore();
   g.fillStyle=GRN; g.beginPath(); g.moveTo(cx,cy-9); g.lineTo(cx-6,cy+6); g.lineTo(cx+6,cy+6); g.closePath(); g.fill();   // own ship
   txt(g,String(Math.round(s.hdg)).padStart(3,'0')+'°',cx,34,13);
+  { const dx=RW_START.x-P.pos.x, dz=RW_START.z-P.pos.z, dist=Math.hypot(dx,dz), brg=(Math.atan2(dx,-dz)*180/Math.PI+360)%360;
+    g.fillStyle='rgba(2,10,5,.85)'; g.fillRect(cx-78,H-39,156,17);
+    txt(g,'RWY 36  '+String(Math.round(brg)).padStart(3,'0')+'°  '+(dist>=1000?(dist/1000).toFixed(1)+' KM':Math.round(dist)+' M'),cx,H-30,12,'center','#4fd8ff'); }
 }
 function dial(g,W,H){ const c=W/2; g.fillStyle='#0b0f0d'; g.beginPath(); g.arc(c,c,c-2,0,Math.PI*2); g.fill(); g.strokeStyle='#cfd8d2'; g.lineWidth=2; g.beginPath(); g.arc(c,c,c-4,0,Math.PI*2); g.stroke(); return c; }
 function needle(g,c,a,len,col,w){ g.save(); g.translate(c,c); g.rotate(a); g.strokeStyle=col||'#f2f6f2'; g.lineWidth=w||3; g.beginPath(); g.moveTo(0,10); g.lineTo(0,-len); g.stroke(); g.restore(); }
@@ -2627,7 +2636,7 @@ function buildSam(){
   }).catch(()=>{});
 }
 function samSees(){
-  if(!SAM.grp||MODE!=='flight'||P.onGround) return false;
+  if(!SAM.grp||SAM.dead||MODE!=='flight'||P.onGround) return false;
   if(P.pos.distanceTo(SAM.radar)>SAM.range) return false;
   if(P.pos.y-groundAt(P.pos.x,P.pos.z)<SAM.minAGL) return false;      // too low: lost in ground clutter
   for(let i=1;i<28;i++){ const k=i/28, x=lerp(SAM.radar.x,P.pos.x,k), z=lerp(SAM.radar.z,P.pos.z,k), y=lerp(SAM.radar.y,P.pos.y,k);
@@ -2688,12 +2697,23 @@ function samStep(dt, seen){
 }
 // thick, long-lasting Patriot exhaust smoke: big puffs that swell to ~40 m and hang in the air ~20 s
 const SAMSMOKE=[];
-function samSmoke(p, burn){
+function samSmoke(p, burn, col){
   let q=SAMSMOKE.find(z=>!z.live);
   if(!q){ if(SAMSMOKE.length>=1800){ q=SAMSMOKE.reduce((a,b)=>a.t/a.life>b.t/b.life?a:b); }
     else { q={ s:new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:0xd9dadc, transparent:true, depthWrite:false })) }; scene.add(q.s); SAMSMOKE.push(q); } }
   q.live=true; q.t=0; q.life=burn?20:9; q.a=burn?0.85:0.4; q.g=burn?2.1:1.2; q.s0=burn?4.5:3; q.rot=Math.random()*6;
+  q.s.material.color.setHex(col||0xd9dadc);
   q.s.visible=true; q.s.position.copy(p).add(_sv5.set((Math.random()-.5)*1.2,(Math.random()-.5)*1.2,(Math.random()-.5)*1.2));
+}
+// destroyed by a JDAM: big secondary explosions, the launcher blackened, knocked over and burning, and it never fires again
+function samDestroy(){
+  SAM.dead=true; SAM.state='idle'; const p=SAM.site.clone(); p.y+=3;
+  explode(p,true); setTimeout(()=>explode(p.clone().add(_sv5.set(4,3,-3)),true),350); setTimeout(()=>explode(p.clone().add(_sv5.set(-5,6,2)),true),900);   // missiles cooking off
+  SAM.model.traverse(o=>{ if(o.isMesh&&o.material){ o.material=o.material.clone(); o.material.color.multiplyScalar(0.16); if(o.material.emissive) o.material.emissive.setRGB(0.06,0.02,0); } });
+  SAM.grp.rotation.z=0.22; SAM.grp.rotation.x=-0.08; SAM.grp.position.y-=0.7;
+  SAM.fire=new THREE.Sprite(new THREE.SpriteMaterial({ map:getGlow(), color:0xff7a2a, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending }));
+  SAM.fire.position.copy(SAM.site).add(_sv5.set(0,3,0)); SAM.fire.scale.setScalar(12); scene.add(SAM.fire);
+  SAM.fireT=0; if(MODE==='flight') flash('SAM DESTROYED — the Patriot launcher is burning',3.5);
 }
 function updateSamSmoke(dt){
   for(const q of SAMSMOKE){ if(!q.live) continue; q.t+=dt; const k=q.t/q.life; if(k>=1){ q.live=false; q.s.visible=false; continue; }
@@ -2703,6 +2723,10 @@ function updateSamSmoke(dt){
 function updateSam(dt){
   updateSamSmoke(dt);
   if(!SAM.grp) return;
+  if(SAM.dead){                                                  // burning wreck: flickering fire and a thick black smoke column
+    SAM.fire.material.opacity=0.65+Math.random()*0.35; SAM.fire.scale.setScalar(10+Math.random()*4);
+    SAM.fireT-=dt; if(SAM.fireT<=0){ SAM.fireT=0.18; samSmoke(_sv4.copy(SAM.site).add(_sv5.set((Math.random()-.5)*4,4,(Math.random()-.5)*4)),true,0x2a2725); }
+    if(SAM.msl) samStep(dt,false); return; }
   const seen=samSees();
   if(SAM.msl){ samStep(dt,seen); if(SAM.msl&&MODE==='flight'){ SAM.beepT-=dt; if(SAM.beepT<=0){ SAM.beepT=0.45; samBeep(1600,0.12,0.09); } } }
   if(SAM.cool>0) SAM.cool-=dt;
@@ -2820,6 +2844,7 @@ function bombImpact(B){
   const flight=new THREE.PointLight(0xff7a30,10,170); flight.position.set(p.x,p.y+4,p.z); scene.add(flight);
   TGP.gsm.push({ p, t:0, crater, flame, flight, life:62 });          // burning wreckage — stays lit for about a minute, visible to the eye and on the TGP picture
   if(B.local){ const miss=Math.hypot(p.x-B.tgt.x,p.z-B.tgt.z); flash(miss<15?'SHACK — direct hit':'Impact '+Math.round(miss)+' m from the target',2.8); }
+  if(SAM.grp&&!SAM.dead&&Math.hypot(p.x-SAM.site.x,p.z-SAM.site.z)<35) samDestroy();   // 2,000 lb bomb within 35 m kills the launcher
 }
 function updateTGP(dt){
   const btn=$('tgpbtn'), mk=$('tgpx');
@@ -3041,7 +3066,9 @@ function drawRadar(){
   g.fillText((fl?range/1000+' km':range+' m'),c,W-3);
   const Fx=Math.sin(h), Fz=-Math.cos(h), Rx=Math.cos(h), Rz=Math.sin(h);
   const toR=(wx,wz)=>{ const dx=wx-me.x, dz=wz-me.z; return [ (dx*Rx+dz*Rz)/range*R, -(dx*Fx+dz*Fz)/range*R ]; };
-  if(SAM.grp){                                                    // Patriot site: red triangle, its 14 km threat ring, the missile
+  if(SAM.grp&&SAM.dead){ const [sx,sy]=toR(SAM.site.x,SAM.site.z); let tx=sx,ty=sy; if(Math.hypot(tx,ty)>R){ const k=R/Math.hypot(tx,ty); tx*=k; ty*=k; }
+    g.fillStyle='#8a9096'; g.fillText('✕ SAM',c+tx,c+ty+4); g.fillStyle='#8ff0c0'; }
+  else if(SAM.grp){                                               // Patriot site: red triangle, its 14 km threat ring, the missile
     const [sx,sy]=toR(SAM.site.x,SAM.site.z), sd=Math.hypot(SAM.site.x-me.x,SAM.site.z-me.z);
     g.save(); g.beginPath(); g.arc(c,c,R+3,0,Math.PI*2); g.clip();
     g.strokeStyle=SAM.state==='track'?'rgba(255,70,60,.9)':'rgba(255,90,80,.45)'; g.setLineDash([5,4]); g.lineWidth=SAM.state==='track'?2:1.2;
