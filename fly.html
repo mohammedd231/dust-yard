@@ -1105,8 +1105,10 @@ function initAudio(){
 function playEngineStart(){
   if(!eng||!eng.startBuf) return;
   try{ if(eng.startSrc) eng.startSrc.stop(); }catch(e){}
-  const s=AC.createBufferSource(); s.buffer=eng.startBuf; s.connect(eng.startG); s.start();
-  eng.startSrc=s; eng.startT=AC.currentTime; eng.startDur=eng.startBuf.duration; s.onended=()=>{ if(eng.startSrc===s) eng.startSrc=null; };
+  const s=AC.createBufferSource(); s.buffer=eng.startBuf; s.connect(eng.startG);
+  const n0=AC.currentTime; eng.startG.gain.cancelScheduledValues(n0); eng.startG.gain.setValueAtTime(0,n0);
+  eng.startG.gain.linearRampToValueAtTime(0.34, n0+2.2);              // fades in as the canopy seals, not an abrupt start
+  s.start(); eng.startSrc=s; eng.startT=AC.currentTime; eng.startDur=eng.startBuf.duration; s.onended=()=>{ if(eng.startSrc===s) eng.startSrc=null; };
 }
 function updateAudio(){
   if(!eng) return; if(AC.state==='suspended') AC.resume();
@@ -2142,6 +2144,55 @@ function updateAirliner(dt){
   updateLandingSound(AIRLINER.snd, J.obj.position, AIRLINER.phase==='approach'?AIRLINER.d/Math.max(1,AIRLINER.v):0,
     AIRLINER.phase==='approach'?1:clamp(AIRLINER.v/AIRLINER_CFG.vTd,0,1));
 }
+// ---------- tower radio: ATC calls you hear while you're sitting in a jet ----------
+// The voice is the browser's speech synthesizer (natural voices on Chrome/Edge/Safari); around it, Web Audio adds
+// the radio feel — a squelch "click" as the mic keys, a band-limited static bed under the voice, and a "kssh"
+// squelch tail when it unkeys. Subtitles go in the message line. Three calls, each played once, in order:
+//   1) the 787 is on final → hold short;  2) after it has landed, the F-16 is cleared to land;
+//   3) once the F-16 has rolled out → you're cleared for takeoff.
+const RADIO={ i:0, busy:false, voice:null, waitT:0 };
+function pickVoice(){
+  if(RADIO.voice||!window.speechSynthesis) return RADIO.voice;
+  const v=window.speechSynthesis.getVoices(); if(!v.length) return null;
+  RADIO.voice=v.find(x=>/en[-_]US/i.test(x.lang)&&/Google|Microsoft (Guy|David|Mark)|Alex|Daniel/i.test(x.name))||v.find(x=>/^en/i.test(x.lang))||v[0];
+  return RADIO.voice;
+}
+function radioNoise(dur, gainV, lo, hi){
+  if(!AC) return null; const now=AC.currentTime;
+  const s=AC.createBufferSource(); s.buffer=noiseBuf(false); s.loop=true;
+  const f=AC.createBiquadFilter(); f.type='bandpass'; f.frequency.value=(lo+hi)/2; f.Q.value=(lo+hi)/2/(hi-lo);
+  const g=AC.createGain(); g.gain.value=gainV; s.connect(f); f.connect(g); g.connect(AC.destination);
+  s.start(now); if(dur) s.stop(now+dur); return { s, g };
+}
+function radioCall(text){
+  initAudio(); RADIO.busy=true;
+  radioNoise(0.07, 0.22, 900, 3200);                                     // mic key click
+  const bed=radioNoise(0, 0.035, 500, 3000);                             // static under the voice
+  flash('📻 TOWER: '+text, Math.max(5, text.length/13));
+  const end=()=>{ if(bed){ bed.g.gain.setTargetAtTime(0,AC.currentTime,0.03); bed.s.stop(AC.currentTime+0.2); }
+    radioNoise(0.28, 0.16, 700, 3500); RADIO.busy=false; RADIO.waitT=performance.now()+1500; };
+  if(!window.speechSynthesis){ setTimeout(end, 4000); return; }
+  setTimeout(()=>{
+    const u=new SpeechSynthesisUtterance(text.replace(/36/g,'three six')); const v=pickVoice(); if(v) u.voice=v;
+    u.rate=1.08; u.pitch=0.9; u.volume=0.9; u.onend=end; u.onerror=end;
+    window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
+  }, 180);
+}
+function updateRadio(){
+  const inJet=(MODE==='flight'||MODE==='boarding')&&engineOn;
+  if(!inJet||RADIO.busy||performance.now()<RADIO.waitT) return;
+  const cs=currentJet==='f16'?'Viper one-one':'Dust one-one';
+  if(RADIO.i===0){
+    if(AIRLINER.phase==='approach'){ radioCall('All stations, Dust Yard Tower. Heavy Boeing 787 on final, runway 36. '+cs+', hold short of runway 36.'); RADIO.i=1; }
+    else if(AIRLINER.phase==='rollout'||AIRLINER.phase==='done') RADIO.i=1;   // missed it — skip ahead
+  } else if(RADIO.i===1){
+    if(F16LAND.phase==='approach'){ radioCall('Viper two-one, Dust Yard Tower, runway 36, wind calm, cleared to land.'); RADIO.i=2; }
+    else if(F16LAND.phase==='rollout'||F16LAND.phase==='done') RADIO.i=2;
+  } else if(RADIO.i===2){
+    if(F16LAND.phase==='done'&&P.onGround){ radioCall(cs+', Dust Yard Tower, runway 36, wind calm, cleared for takeoff.'); RADIO.i=3; }
+  }
+}
+if(window.speechSynthesis) window.speechSynthesis.onvoiceschanged=()=>{ RADIO.voice=null; pickVoice(); };
 // A second ambient arrival: an F-16 lands on the same runway about a minute after the airliner —
 // shorter final, lighter jet (gets bounced around more), drag chute on the roll, its own engine/tyre sound.
 const F16LAND={ J:null, t:0, phase:'none', td:new V3(RWX,RWTOP,RW_TD_Z), snd:null, tp:0, chuteOn:false, squat:0, squatV:0 };
@@ -2833,7 +2884,7 @@ function frame(t){
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateMission(dt); updateCam(dt); hud(); }
   else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
-  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt);
+  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateRadio(); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   tgpRender();
   renderer.render(scene,camera);
