@@ -1832,13 +1832,13 @@ function landSquat(st,J,dt){
 }
 // ---- realistic final approach shared by both ambient arrivals ----
 // Real numbers instead of a straight lerp: a 3° glideslope flown at the type's approach speed (787 ≈ 145 kt,
-// F-16 ≈ 155 kt), slowing a few knots in the flare; a cubic flare curve that starts at the glideslope's slope
-// and ends at a gentle ~1 m/s sink at touchdown; and light turbulence (layered smooth noise — slow swells plus
-// small chop) bumping altitude, drifting it off the centreline and rocking the wings, which the "pilot" damps
+// F-16 ≈ 138 kt), slowing a few knots in the flare; a cubic flare curve that starts at the glideslope's slope
+// and ends at a gentle ~1 m/s sink at touchdown; and light turbulence (layered slow sine swells, so the jet floats and
+// sways like on gentle waves) bumping altitude, drifting it off the centreline and rocking the wings, which the "pilot" damps
 // out as it gets close to the ground so the mains still land on the centreline.
 const KT=0.5144, GS_TAN=Math.tan(3*Math.PI/180);
-function turbN(t,s){                                    // smooth pseudo-random value in roughly [-1,1]
-  return Math.sin(t*0.37+s)*0.38 + Math.sin(t*0.91+s*1.7)*0.27 + Math.sin(t*2.3+s*2.9)*0.2 + Math.sin(t*5.3+s*4.1)*0.15;
+function turbN(t,s){                                    // smooth, wave-like value in roughly [-1,1]: only slow swells
+  return Math.sin(t*0.23+s)*0.42 + Math.sin(t*0.41+s*1.7)*0.33 + Math.sin(t*0.67+s*2.9)*0.25;   // (periods ≈ 9–27 s, no sharp chop)
 }
 function flareCurve(u){ return 0.27*u + 1.46*u*u - 0.73*u*u*u; }   // f(0)=0, f'(0)=0.27 (soft touchdown), f(1)=1, f'(1)=1 (matches glideslope)
 function initApproach(st, cfg){
@@ -1853,11 +1853,11 @@ function stepApproach(st, J, dt){
   const h = st.d>st.flareD ? st.d*GS_TAN : c.flareH*flareCurve(st.d/st.flareD);
   // turbulence: full strength out on final, fading close in (pilot holding it steady over the runway)
   const amp=0.12+0.88*smoothT(0, 700, st.d), posAmp=smoothT(0, 450, st.d), s=st.seed, t=st.tt;
-  const bumpY = turbN(t*1.2, s)*c.tY*posAmp;
-  const driftX = turbN(t*0.6, s+11)*c.tX*posAmp;
-  const roll  = turbN(t*1.1, s+23)*c.tRoll*amp - driftX*0.004;              // wings rock, and bank a touch to correct the drift
-  const pPitch= turbN(t*1.6, s+37)*c.tPitch*amp;
-  const yaw   = turbN(t*0.5, s+51)*c.tYaw*amp;
+  const bumpY = turbN(t, s)*c.tY*posAmp;
+  const driftX = turbN(t*0.7, s+11)*c.tX*posAmp;
+  const roll  = turbN(t*0.9, s+23)*c.tRoll*amp - driftX*0.004;              // wings rock slowly, and bank a touch to correct the drift
+  const pPitch= turbN(t*1.1, s+37)*c.tPitch*amp;
+  const yaw   = turbN(t*0.6, s+51)*c.tYaw*amp;
   J.obj.position.set(st.td.x+driftX, st.td.y+h+bumpY, st.td.z+st.d);
   const pitch=lerp(c.pApp, c.pFlare, smoothT(st.flareD, st.flareD*0.15, st.d)) + pPitch;   // nose comes UP into the flare
   st.tp=pitch-pPitch;
@@ -1867,15 +1867,53 @@ function stepApproach(st, J, dt){
 // rollout with real-ish deceleration: brakes/reversers/chute ramp in over a couple of seconds, not an instant stop
 function stepRollout(st, J, dt){
   const c=st.cfg; st.t+=dt;
+  if(c.smoke&&st.t<c.smoke.dur) emitTireSmoke(J, c.smoke, st.v, 1-st.t/c.smoke.dur);   // tyres spinning up from 0 → smoke
   const decel=c.decel*smoothT(0.4, 3, st.t);
   st.v=Math.max(c.vEnd, st.v-decel*dt);
   J.obj.position.z-=st.v*dt;
   J.obj.position.y=st.td.y;
   return st.v<=c.vEnd+0.01;
 }
+// ---- touchdown tyre smoke caught in the wing's vortex ----
+// Each puff is born at a main-gear tyre and left behind in the air (the jet rolls on). The wing's lift makes
+// the air under it flow OUTWARD toward the tip, curl UP around the tip and back over the top — the wingtip
+// vortex. So every puff orbits a vortex core near the wingtip on its side (outboard under the wing, then up
+// past the tip), spiralling inward and swelling as it goes, and fades away once it has rolled up past the tip.
+const TSMOKE=[];
+function emitTireSmoke(J, sc, v, k){
+  const P=J.obj.position;
+  for(const side of [-1,1]) for(let i=0;i<sc.puffs;i++){
+    if(Math.random()>0.35+0.65*k) continue;                                 // heavy at the first instant, thinning out
+    const cx=P.x+side*sc.halfSpan*0.82, cy=RWTOP+sc.wingY*0.8;            // vortex core: just inboard of the tip, at wing height
+    const gx=P.x+side*sc.gearX+(Math.random()-0.5)*sc.size*0.4, gy=RWTOP+0.4;
+    const u=side*(gx-cx), w=gy-cy;                                          // local frame: u = outboard, w = up
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:0xdcdcdc, transparent:true, opacity:0, depthWrite:false }));
+    sp.position.set(gx, gy, P.z+sc.gearZ+(Math.random()-0.5)*2);
+    scene.add(sp);
+    TSMOKE.push({ s:sp, side, cx, cy, r:Math.hypot(u,w), r0:Math.hypot(u,w), a:Math.atan2(w,u), a0:Math.atan2(w,u),
+      vz:-v*0.12, t:0, life:3.2+Math.random()*1.4, size:sc.size*(0.8+Math.random()*0.5), om:1.25+Math.random()*0.35, rot:Math.random()*6 });
+  }
+}
+function updateTireSmoke(dt){
+  for(let i=TSMOKE.length-1;i>=0;i--){
+    const p=TSMOKE[i]; p.t+=dt;
+    p.a+=p.om*dt*(1+0.6*(1-p.r/p.r0));                    // spins faster as it's drawn in toward the core
+    p.r=Math.max(p.r0*0.35, p.r-p.r0*0.16*dt);            // spiral inward → visible circling
+    const u=p.r*Math.cos(p.a), w=p.r*Math.sin(p.a);
+    p.vz*=Math.exp(-1.2*dt);                              // dragged a little along by the jet, then hangs in the air
+    p.s.position.set(p.cx+p.side*u, Math.max(RWTOP+0.3, p.cy+w), p.s.position.z+p.vz*dt);
+    const past=p.a-p.a0, aboveTip=smoothT(Math.PI*0.95, Math.PI*1.35, past);   // rolled up and over the tip → gone
+    const fadeIn=smoothT(0,0.12,p.t), life=1-smoothT(p.life*0.6,p.life,p.t);
+    p.s.material.opacity=0.7*fadeIn*life*(1-aboveTip);
+    const sz=p.size*(1+p.t*1.6); p.s.scale.set(sz,sz,1);
+    p.s.material.rotation=p.rot+p.t*0.4;
+    if(p.t>=p.life||aboveTip>=1){ scene.remove(p.s); p.s.material.dispose(); TSMOKE.splice(i,1); }
+  }
+}
 const AIRLINER={ J:null, t:0, phase:'none', td:new V3(RWX,RWTOP,RW_TD_Z), snd:null, tp:0, squat:0, squatV:0 };
 const AIRLINER_CFG={ dist:3400, vApp:145*KT, vTd:138*KT, flareH:14, pApp:0.035, pFlare:0.085,
-  tY:1.4, tX:2.2, tRoll:0.035, tPitch:0.007, tYaw:0.008, decel:2.3, vEnd:6 };
+  tY:1.4, tX:2.2, tRoll:0.035, tPitch:0.007, tYaw:0.008, decel:2.3, vEnd:6,
+  smoke:{ gearX:4.8, gearZ:2, halfSpan:30, wingY:5.5, size:3.2, puffs:3, dur:0.9 } };
 function spawnAirliner(){
   loadGLB(JETS.boeing.file).then(g=>{
     const J=buildJet(g,JETS.boeing); deployBoeingGear(J,g);
@@ -1902,8 +1940,9 @@ function updateAirliner(dt){
 // A second ambient arrival: an F-16 lands on the same runway about a minute after the airliner —
 // shorter final, lighter jet (gets bounced around more), drag chute on the roll, its own engine/tyre sound.
 const F16LAND={ J:null, t:0, phase:'none', td:new V3(RWX,RWTOP,RW_TD_Z), snd:null, tp:0, chuteOn:false, squat:0, squatV:0 };
-const F16LAND_CFG={ dist:2600, vApp:155*KT, vTd:145*KT, flareH:9, pApp:0.05, pFlare:0.11,
-  tY:1.8, tX:2.6, tRoll:0.06, tPitch:0.012, tYaw:0.01, decel:3.0, vEnd:8 };
+const F16LAND_CFG={ dist:2400, vApp:138*KT, vTd:130*KT, flareH:9, pApp:0.05, pFlare:0.11,
+  tY:1.8, tX:2.6, tRoll:0.06, tPitch:0.012, tYaw:0.01, decel:3.0, vEnd:8,
+  smoke:{ gearX:1.2, gearZ:1, halfSpan:4.8, wingY:1.9, size:1.1, puffs:2, dur:0.6 } };
 function spawnF16Lander(){
   loadGLB(JETS.f16.file).then(g=>{
     const J=buildJet(g,JETS.f16);
@@ -1911,7 +1950,7 @@ function spawnF16Lander(){
     if(J.canopy) setCanopy(J.canopy, J.canopy.closed);
     J.velRef=new V3();                                      // so its chute streams correctly behind it on the roll
     F16LAND.J=J; F16LAND.t=0; F16LAND.phase='approach'; F16LAND.chuteOn=false; F16LAND.squat=0; F16LAND.squatV=0;
-    initApproach(F16LAND, F16LAND_CFG);                                     // ≈ 2.6 km final at ~80 m/s → about 33 s
+    initApproach(F16LAND, F16LAND_CFG);                                     // ≈ 2.4 km final at ~70 m/s → about 34 s
     stepApproach(F16LAND, J, 0);
     F16LAND.snd=makeLandingSound('light');
     loadChute();
@@ -2586,7 +2625,7 @@ function frame(t){
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateMission(dt); updateCam(dt); hud(); }
   else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
-  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt);
+  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   tgpRender();
   renderer.render(scene,camera);
