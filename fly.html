@@ -416,6 +416,11 @@ const hsurf=(use,xLo,xHi,z0,z1,y0,y1,hx,hy)=>[1,-1].map(s=>({ use, side:s, yf:[y
 const rudder=(ax,ay,bx,by)=>{ const L=Math.hypot(bx-ax,by-ay), dx=(bx-ax)/L, dy=(by-ay)/L;
   return { use:'rudder', hinge:[ax,ay,0], axis:[dx,dy,0],
     cut:[[ax,ay,0,-dy,dx,0],[0,ay+0.2,0,0,1,0],[0,by-0.2,0,0,-1,0],[0,0,-2.5,0,0,1],[0,0,2.5,0,0,-1]] }; };
+// F-16 speed brakes: clamshell petals in the tail booms either side of the nozzle — on each side an upper and a lower
+// petal, both hinged at their front edge, cut out of the airframe skin between the nozzle edge (xA) and the panel seam (xF)
+const sbrake=(xA,xF,zIn,zOut,yLim)=>[1,-1].flatMap(s=>[
+  { use:'sbU', side:s, hinge:[xF,0.15,0], axis:[0,0,1], cut:[[xA,0,0,1,0,0],[xF,0,0,-1,0,0],[0,0,s*zIn,0,0,s],[0,0,s*zOut,0,0,-s],[0, 0.15,0,0, 1,0],[0, yLim,0,0,-1,0]] },
+  { use:'sbL', side:s, hinge:[xF,-0.15,0], axis:[0,0,1], cut:[[xA,0,0,1,0,0],[xF,0,0,-1,0,0],[0,0,s*zIn,0,0,s],[0,0,s*zOut,0,0,-s],[0,-0.15,0,0,-1,0],[0,-yLim,0,0, 1,0]] } ]);
 const gear3=(xNose,hide,closed)=>({ legs:[ {mesh:'Object_16', where:{xMin:xNose},         axis:'z', angle:-1.55},   // nose leg folds back
                                            {mesh:'Object_16', where:{xMax:xNose,zMax:0}, axis:'x', angle:-1.5},    // left main folds inward
                                            {mesh:'Object_16', where:{xMax:xNose,zMin:0}, axis:'x', angle: 1.5} ], // right main folds inward
@@ -484,7 +489,8 @@ const JETS={
             exhaust:{ x:-43.4, y:0, z:[0], r:4.3 },
             surfaces:[ ...hsurf('stab',-46,-19.5, 10.3,29, -5.5,1.5, -31,-2.5),                      // all-moving stabilators (separate parts in the mesh)
                        ...hsurf('flap',-11.5,-4.5, 10.6,33, -1.5,2, -4.5,0.35),                    // flaperons
-                       rudder(-36.8,11.6,-44.6,30.4) ],
+                       rudder(-36.8,11.6,-44.6,30.4),
+                       ...sbrake(-44.8,-34.0,4.3,8.2,4.8) ],                                          // speed brake petals (B in the air)
             gear:gear3(28,'F-16-landingOnLight_7','F-16-landingOff_5') },
   // mission-only: a non-interactive widebody flown by script, never boarded or placed in a hangar
   boeing: { name:'Boeing 787-9', file:'models/fly/boeing787.glb', fit:62.8, rotY:-Math.PI/2 },
@@ -1328,6 +1334,7 @@ function pickStart(key){
 const SURFTEST=(location.search.match(/[?&]st=([pry])/)||[])[1]||null;
 function updateSurfaces(){
   for(const k in HJ){ const J=HJ[k];
+    const sbT=(J===PLANE&&MODE==='flight'&&!P.onGround)?P.brk:0; J.sbk=(J.sbk||0)+(sbT-(J.sbk||0))*0.08;   // petals open with B in the air
     if(J===PLANE&&MODE==='flight') setSurfaces(J, ctrl.pitch, ctrl.roll, rudderIn());
     else if(SURFTEST) setSurfaces(J, SURFTEST==='p'?1:0, SURFTEST==='r'?1:0, SURFTEST==='y'?1:0);
     else setSurfaces(J,0,0,0); }
@@ -1343,6 +1350,8 @@ function setSurfaces(J,p,r,y){
     else if(c.use==='rudder') a=0.42*y;
     else if(c.use==='canard') a=0.30*p;                        // foreplane leading edge up for nose-up
     else if(c.use==='elevon') a=-(0.26*p + c.side*0.24*r);     // delta trailing-edge surfaces: pitch + roll
+    else if(c.use==='sbU') a=-1.05*(J.sbk||0);                // speed brake: upper petal swings up ~60°
+    else if(c.use==='sbL') a= 1.05*(J.sbk||0);                // ...lower petal swings down ~60°
     s.piv.quaternion.setFromAxisAngle(s.axis, a*s.flip);
   }
 }
