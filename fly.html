@@ -51,6 +51,8 @@
   #netmenu{ font-size:14px; opacity:.75; min-height:1em; }
   #gearv.dn{ color:#2bff9a; } #gearv.tr{ color:#ffd23f; } #gearv.up{ color:#9aa7b4; }
   #crosshair{ position:absolute; left:50%; top:50%; width:34px; height:34px; margin:-17px 0 0 -17px; }
+  #gunpip{ position:fixed; width:30px; height:30px; margin:-15px 0 0 -15px; border:2px solid #8ff0c0; border-radius:50%; pointer-events:none; z-index:11; box-shadow:0 0 6px rgba(143,240,192,.6); }
+  #gunpip:after{ content:''; position:absolute; left:12px; top:12px; width:3px; height:3px; background:#8ff0c0; border-radius:50%; }
   #crosshair:before,#crosshair:after{ content:''; position:absolute; background:rgba(143,240,192,.75); }
   #crosshair:before{ left:16px; top:0; width:2px; height:34px; }
   #crosshair:after{ top:16px; left:0; height:2px; width:34px; }
@@ -100,6 +102,7 @@
   <div class="box" id="gearbox">GEAR <span id="gearv">DOWN</span></div>
   <div class="box" id="brkbox">BRAKES <span id="brkv">OFF</span></div>
   <div id="crosshair"></div>
+  <div id="gunpip" hidden></div>
   <div id="msg"></div>
 </div>
 
@@ -134,6 +137,7 @@
     <div><b>Taxi</b> a little Shift · steer A/D · follow the yellow line to the runway</div>
     <div><b>G</b> gear · <b>B</b> brakes / speed brake · <b>P</b> drag chute · <b>R</b> runway</div>
     <div><b>T</b> lock the jet ahead · <b>Space</b> fire AIM-9 (armed jet)</div>
+    <div><b>X</b> switch missiles / GUN · <b>Space</b> fire (hold for the gun)</div>
     <div><b>TGP</b> button: targeting pod · <b>arrows</b> move the X · <b>T</b> lock the ground point · <b>Space</b> drop JDAM</div>
     <div><b>Mission</b>: you fly the F-16 behind the airliner, escorted by two Typhoons · <b>Enter</b> sends them breaking left/right</div>
     <div><b>C</b> cockpit / chase · <b>Mouse drag</b> look around · <b>Wheel</b> zoom · <b>V</b> look forward</div>
@@ -1754,10 +1758,11 @@ addEventListener('keydown',e=>{ keys[e.code]=1;
   if(e.code==='KeyG'&&!e.repeat) toggleGear();
   if(e.code==='KeyP'&&!e.repeat) chuteKey();
   if(e.code==='KeyT'&&!e.repeat){ if(TGP.on) tgpLock(); else tryLock(); }
-  if(e.code==='Space'&&!e.repeat){ if(TGP.on) dropJDAM(); else fireAAM(); }
+  if(e.code==='Space'&&!e.repeat){ if(TGP.on) dropJDAM(); else if(GUN.on) GUN.held=true; else fireAAM(); }
+  if(e.code==='KeyX'&&!e.repeat&&MODE==='flight'){ GUN.on=!GUN.on; GUN.held=false; flash(GUN.on?'GUN selected — hold Space to fire ('+GUN.ammo+' rounds)':'MISSILES selected — T to lock, Space to fire',2); }
   if(e.code==='KeyE'&&MODE==='ground'&&nearJet) board(nearJet);
 });
-addEventListener('keyup',e=>{ keys[e.code]=0; });
+addEventListener('keyup',e=>{ keys[e.code]=0; if(e.code==='Space') GUN.held=false; });
 let dragLook=false;
 $('c').addEventListener('mousedown',()=>{ if(MODE==='ground') dragLook=true; if(MODE==='flight') CAM.drag=true; });
 addEventListener('mouseup',()=>{ dragLook=false; CAM.drag=false; });
@@ -1781,7 +1786,7 @@ function board(J){
   PLANE=J; currentJet=J.key; attachTaxiLight(J); J.velRef=P.vel; rearm(J); CMB.lock=null;
   if(ARMED&&!JETS[J.key].arm) flash('No weapons fitted to this jet',2.5);
   MODE='boarding'; $('prompt').hidden=true; $('footkeys').hidden=true; if(document.exitPointerLock) document.exitPointerLock();
-  resetToHangar(); initAudio(); P.rpm=0; engineOn=true;          // engine start: RPM winds up to idle while the canopy closes
+  resetToHangar(); initAudio(); P.rpm=0; engineOn=true; GUN.ammo=GUN.max; GUN.held=false;   // engine start: RPM winds up to idle while the canopy closes
   // you're in the seat: cockpit view, canopy comes down over you, then the avionics boot
   CAM.mode=1; resetLook(); CAM.hp=0.12; if(J.ck) J.ck.boot=performance.now()+1500;
   flash('Canopy closing…',2.6);
@@ -1885,7 +1890,7 @@ function crash(title,why){
   setTimeout(()=>{ if(MODE!=='crashed') return; $('crashTitle').textContent=title; $('crashWhy').textContent=why; $('crash').hidden=false; },1700);
 }
 function afterCrash(toRunway){
-  $('crash').hidden=true; if(!PLANE) return; PLANE.obj.visible=true;
+  $('crash').hidden=true; if(!PLANE) return; PLANE.obj.visible=true; GUN.ammo=GUN.max; GUN.held=false;
   if(toRunway){ resetToRunway(); if(PLANE.canopy) setCanopy(PLANE.canopy,PLANE.canopy.closed); engineOn=true; P.rpm=0.3; MODE='flight'; $('hud').hidden=false;
     flash('Lined up on Runway 36 — full afterburner (Shift) and S to rotate',4); }
   else { resetToHangar(); if(PLANE.canopy) setCanopy(PLANE.canopy,PLANE.canopy.open); engineOn=false; P.rpm=0; MODE='ground'; footInit(PLANE); $('footkeys').hidden=false; }
@@ -2560,10 +2565,10 @@ function launchMissile(o){
   const M={ id:o.id, owner:o.owner, local:o.local, tgt:o.tgt, pos:o.p.clone(), vel:o.v.clone().add(_cv1.set(0,-3,0)), prev:o.p.clone(), t:0, mesh, flame, lost:false, emitD:0, done:false };
   CMB.missiles.push(M); missileSound(M.pos);
 }
-function targetState(id){                       // where the missile's target is now (another pilot, or me)
-  if(id===NET.id) return MODE==='flight'?{ p:P.pos, v:P.vel }:null;
-  if(id==='drone') return DRONE.alive?{ p:DRONE.pos, v:DRONE.vel }:null;
-  const r=NET.remotes.get(id); return r&&r.m==='f'?{ p:r.shown, v:r.vel }:null;
+function targetState(id){                       // where the missile's target is now (another pilot, or me), and its g-load
+  if(id===NET.id) return MODE==='flight'?{ p:P.pos, v:P.vel, g:P.g||1 }:null;
+  if(id==='drone') return DRONE.alive?{ p:DRONE.pos, v:DRONE.vel, g:1.5 }:null;
+  const r=NET.remotes.get(id); return r&&r.m==='f'?{ p:r.shown, v:r.vel, g:r.gG||1 }:null;
 }
 function stepMissile(M,dt){
   M.t+=dt; const T=M.t, sp=Math.max(M.vel.length(),1), dir=_cv1.copy(M.vel).divideScalar(sp);
@@ -2574,7 +2579,12 @@ function stepMissile(M,dt){
   if(tg&&!M.lost&&T>0.25){
     const r=_cv3.copy(tg.p).sub(M.pos), dist=r.length();
     if(Math.acos(clamp(r.dot(dir)/dist,-1,1))>1.0) M.lost=true;                    // target left the seeker's field of view
-    else { // true proportional navigation: a = N · (LOS rate × missile velocity), lateral only, ≤ 40 g
+    // defeating it: hugging the ground (< 50 m) hides you in the hot ground clutter; a hard break (> 6 g held ~0.8 s)
+    // in the last ~2.5 s before it arrives is more than its endgame can follow
+    const agl=tg.p.y-groundAt(tg.p.x,tg.p.z), clos=-new V3().subVectors(tg.v,M.vel).dot(r)/dist, tgo=dist/Math.max(clos,1);
+    if(agl<50){ M.lost=true; if(M.tgt===NET.id&&MODE==='flight') flash('Missile lost you in the ground clutter',2); }
+    else if(tgo<2.5){ M.brk=(M.brk||0)+((tg.g||1)>6?dt:0); if(M.brk>0.8){ M.lost=true; if(M.tgt===NET.id&&MODE==='flight') flash('Missile defeated — it couldn\'t follow your break',2); } }
+    if(M.lost){} else { // true proportional navigation: a = N · (LOS rate × missile velocity), lateral only, ≤ 40 g
       const vr=new V3().subVectors(tg.v,M.vel), om=new V3().crossVectors(r,vr).divideScalar(dist*dist);
       const a=new V3().crossVectors(om,M.vel).multiplyScalar(4.2); a.y+=G0; a.addScaledVector(dir,-a.dot(dir));
       if(a.length()>40*G0) a.setLength(40*G0); acc.add(a); }
@@ -2616,9 +2626,10 @@ function updateCombat(dt){
   else if(CMB.lock&&MODE!=='flight') CMB.lock=null;
   if(!locked) box.hidden=true;
   const armed=MODE==='flight'&&PLANE&&PLANE.armed&&PLANE.stores;
-  wp.hidden=!armed;
-  if(armed){ const n9=PLANE.stores.filter(s=>s.w==='aim9'&&s.on).length, nb=PLANE.stores.filter(s=>s.w==='jdam'&&s.on).length;
-    const t='AIM-9 ×'+n9+' · JDAM ×'+nb+(locked?' · <b>LOCK</b>':' · T to lock'); if(wp.dataset.t!==t){ wp.dataset.t=t; wp.innerHTML=t; } }
+  wp.hidden=!(armed||(GUN.on&&MODE==='flight'));
+  if(GUN.on&&MODE==='flight'){ const t='<b>GUN</b> '+GUN.ammo+' rds · X: missiles'; if(wp.dataset.t!==t){ wp.dataset.t=t; wp.innerHTML=t; } }
+  else if(armed){ const n9=PLANE.stores.filter(s=>s.w==='aim9'&&s.on).length, nb=PLANE.stores.filter(s=>s.w==='jdam'&&s.on).length;
+    const t='AIM-9 ×'+n9+' · JDAM ×'+nb+(locked?' · <b>LOCK</b>':' · T to lock')+' · X: gun'; if(wp.dataset.t!==t){ wp.dataset.t=t; wp.innerHTML=t; } }
   seekerTone(locked&&armed&&PLANE.stores.some(s=>s.w==='aim9'&&s.on));
 }
 // ---------- SAM threat: an MIM-104 Patriot launcher on the island ~18 km east of the field ----------
@@ -2747,6 +2758,66 @@ function updateSam(dt){
   } else if(SAM.state==='track'){
     SAM.state='idle'; if(MODE==='flight') flash(SAM.msl?'SAM radar lost you — its missile is flying blind':'SAM radar lost you',2.2);
   }
+}
+// ---------- guns: every jet's internal cannon (X selects it, hold Space to fire) ----------
+// ~100 rounds/s; each tracer drawn stands for 6 rounds. Shells: 1,050 m/s on top of the jet's own velocity, gravity drop,
+// ~2.4 km useful range. Hits are a segment-vs-sphere test along each tracer's path every frame: 5 hits down a player
+// (sent as the same 'hit' event a missile kill uses), 3 down the drone. 510 rounds, refilled on a new sortie.
+const GUN={ on:false, held:false, max:510, ammo:510, acc:0, rate:16, per:6, v:1050, bullets:[], hits:{}, snd:null, sndG:null, tex:null };
+const _gv1=new V3(), _gv2=new V3(), _gv3=new V3();
+function gunTracerMat(){ if(!GUN.mat) GUN.mat=new THREE.MeshBasicMaterial({ color:0xffd36a, transparent:true, opacity:0.95, blending:THREE.AdditiveBlending, depthWrite:false }); return GUN.mat; }
+function gunSound(on){
+  if(!AC) return;
+  if(!GUN.snd){ const n=AC.sampleRate*1, b=AC.createBuffer(1,n,AC.sampleRate), d=b.getChannelData(0);
+    for(let i=0;i<n;i++){ const ph=(i/AC.sampleRate*100)%1; d[i]=(Math.random()*2-1)*(ph<0.35?1:0.25)*(1-ph*0.6); }   // ~100 Hz "brrrt"
+    const s=AC.createBufferSource(); s.buffer=b; s.loop=true; const f=AC.createBiquadFilter(); f.type='lowpass'; f.frequency.value=2600;
+    const g=AC.createGain(); g.gain.value=0; s.connect(f); f.connect(g); g.connect(AC.destination); s.start(); GUN.snd=s; GUN.sndG=g; }
+  GUN.sndG.gain.setTargetAtTime(on?0.32:0, AC.currentTime, on?0.01:0.04);
+}
+function gunTargets(){
+  const L=[]; if(DRONE.J&&DRONE.alive) L.push({ id:'drone', p:DRONE.pos, r:8, need:3 });
+  for(const r of NET.remotes.values()) if(r.m==='f') L.push({ id:r.id, p:r.shown, r:7.5, need:5, n:r.n });
+  return L;
+}
+function gunSpark(p){
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({ map:getGlow(), color:0xffb050, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending }));
+  sp.position.copy(p); sp.scale.setScalar(5); scene.add(sp); let t=0;
+  const tick=()=>{ t+=0.05; sp.material.opacity=1-t/0.35; sp.scale.setScalar(5+t*14); if(t<0.35) setTimeout(tick,50); else { scene.remove(sp); sp.material.dispose(); } }; tick();
+}
+function updateGun(dt){
+  const firing=GUN.on&&GUN.held&&MODE==='flight'&&GUN.ammo>0;
+  if(GUN.on&&GUN.held&&MODE==='flight'&&GUN.ammo<=0&&!GUN.dry){ GUN.dry=true; flash('Gun empty — Winchester',1.6); }
+  if(!GUN.held) GUN.dry=false;
+  gunSound(firing);
+  if(firing){
+    GUN.acc+=dt*GUN.rate;
+    const f=fwd(), up=_gv3.set(0,1,0).applyQuaternion(P.quat);
+    while(GUN.acc>=1&&GUN.ammo>0){ GUN.acc-=1; GUN.ammo=Math.max(0,GUN.ammo-GUN.per);
+      const p=P.pos.clone().addScaledVector(f,9).addScaledVector(up,0.6);
+      const v=P.vel.clone().addScaledVector(f,GUN.v).add(_gv1.set((Math.random()-.5)*9,(Math.random()-.5)*9,(Math.random()-.5)*9));   // ~0.5° dispersion
+      const m=new THREE.Mesh(GUN.geo||(GUN.geo=new THREE.BoxGeometry(0.16,0.16,7)), gunTracerMat()); m.frustumCulled=false; scene.add(m);
+      GUN.bullets.push({ p, v, prev:p.clone(), t:0, m }); }
+  } else GUN.acc=0;
+  const T=gunTargets();
+  for(let i=GUN.bullets.length-1;i>=0;i--){ const b=GUN.bullets[i]; b.t+=dt;
+    b.prev.copy(b.p); b.v.y-=G0*dt; b.p.addScaledVector(b.v,dt);
+    let done=b.t>2.3||b.p.y<groundAt(b.p.x,b.p.z);
+    if(!done) for(const tg of T){ // closest point of this step's path to the target
+      const d=_gv1.subVectors(b.p,b.prev), w=_gv2.subVectors(tg.p,b.prev), u=clamp(w.dot(d)/Math.max(d.lengthSq(),1e-6),0,1);
+      if(w.sub(d.multiplyScalar(u)).length()<tg.r){ done=true; gunSpark(tg.p.clone()); const h=(GUN.hits[tg.id]=(GUN.hits[tg.id]||0)+1);
+        if(h>=tg.need){ GUN.hits[tg.id]=0;
+          if(tg.id==='drone'){ killDrone(); flash('GUNS KILL — drone down',2.2); }
+          else { netEvent('hit',{ id:tg.id, by:myName, w:'gun' }); flash('GUNS KILL — '+cleanName(tg.n||'target')+' down',2.5); } }
+        else flash('Hit · '+h+'/'+tg.need,0.8);
+        break; } }
+    if(done){ scene.remove(b.m); GUN.bullets.splice(i,1); continue; }
+    b.m.position.copy(b.p); b.m.lookAt(_gv1.copy(b.p).add(b.v));
+  }
+  // gun sight: where the shells will be ~700 m out, gravity drop included
+  const pip=$('gunpip');
+  if(pip){ const show=GUN.on&&MODE==='flight'; pip.hidden=!show;
+    if(show){ const tt=700/GUN.v, a=_gv1.copy(P.pos).addScaledVector(fwd(),700).addScaledVector(P.vel,tt); a.y-=0.5*G0*tt*tt; a.project(camera);
+      if(a.z<1){ pip.style.left=((a.x+1)/2*innerWidth)+'px'; pip.style.top=((1-a.y)/2*innerHeight)+'px'; } else pip.hidden=true; } }
 }
 // sounds: launch roar (noise through band-pass + rumble), the AIM-9 lock growl, a missile-warning beep
 let msNoise=null;
@@ -2953,7 +3024,7 @@ function netInit(){
   ch.on('broadcast',{ event:'mx' },m=>{ const p=m&&m.payload; const M=p&&CMB.missiles.find(x=>x.id===p.id); if(M&&Array.isArray(p.p)){ M.pos.set(+p.p[0]||0,+p.p[1]||0,+p.p[2]||0); detonate(M,false); } });
   ch.on('broadcast',{ event:'bomb' },m=>{ const p=m&&m.payload; if(!p||!Array.isArray(p.p)||!Array.isArray(p.v)||!Array.isArray(p.t)||TGP.bombs.some(b=>b.id===p.id)) return;
     releaseBomb({ id:p.id, local:false, p:new V3(+p.p[0]||0,+p.p[1]||0,+p.p[2]||0), v:new V3(+p.v[0]||0,+p.v[1]||0,+p.v[2]||0), tgt:new V3(+p.t[0]||0,+p.t[1]||0,+p.t[2]||0) }); });
-  ch.on('broadcast',{ event:'hit' },m=>{ const p=m&&m.payload; if(p&&p.id===NET.id&&MODE==='flight') crash('SHOT DOWN','An AIM-9 fired by '+cleanName(p.by)+' hit your jet.'); });
+  ch.on('broadcast',{ event:'hit' },m=>{ const p=m&&m.payload; if(p&&p.id===NET.id&&MODE==='flight') crash('SHOT DOWN',p.w==='gun'?'Gunfire from '+cleanName(p.by)+' tore your jet apart.':'An AIM-9 fired by '+cleanName(p.by)+' hit your jet.'); });
   ch.on('presence',{ event:'leave' },ev=>{ if(ev&&ev.key) dropRemote(ev.key); });
   ch.on('presence',{ event:'sync' },netStatus);
   ch.subscribe(st=>{ if(st==='SUBSCRIBED'){ NET.live=true; netTrack(); NET.lastSend=0; } else if(st==='CHANNEL_ERROR'||st==='TIMED_OUT'||st==='CLOSED') NET.live=false; netStatus(); });
@@ -3109,7 +3180,7 @@ function frame(t){
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateMission(dt); updateCam(dt); hud(); }
   else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
-  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateRadio(); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateSam(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt);
+  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateRadio(); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateGun(dt); updateSam(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   tgpRender();
   renderer.render(scene,camera);
