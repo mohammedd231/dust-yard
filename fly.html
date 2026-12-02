@@ -779,7 +779,7 @@ function buildJet(gltf, cfg){
 // the three hangar jets, by key
 const HJ={};
 function placeJet(gltf, key){
-  const J=buildJet(gltf, JETS[key]); J.key=key; J.park={ pos:SPOTS[key].clone(), yaw:PARK_YAW };
+  MAKE_LIGHT=true; const J=buildJet(gltf, JETS[key]); MAKE_LIGHT=false; J.key=key; J.park={ pos:SPOTS[key].clone(), yaw:PARK_YAW };
   J.obj.position.copy(J.park.pos); J.obj.rotation.y=J.park.yaw;
   HJ[key]=J; buildCollision(J); setupCockpit(J, JETS[key].cockpit); return J;
 }
@@ -1103,8 +1103,9 @@ function addAfterburner(m, ex){
     const outer=flameCone(ex.r*1.0, ex.r*10, 0xff7a22), core=flameCone(ex.r*0.55, ex.r*6.5, 0xaad4ff);
     grp.add(outer); grp.add(core); list.push({ outer, core });
   }
-  // only the hangar jets (built during boot) get an engine light: adding a light after boot recompiles every lit shader = a freeze
-  const light=BOOTED?null:new THREE.PointLight(0xff7a2a,0,9,1.5); if(light){ light.position.set(ex.x-ex.r*3, ex.y, 0); m.add(light); }   // reach in metres: lights the tail/ground, not the cockpit
+  // only the hangar (flyable) jets get a real engine light: adding a light after boot recompiles every lit shader = a freeze
+  const light=!MAKE_LIGHT?{ intensity:0, color:new THREE.Color(), position:new V3() }:new THREE.PointLight(0xff7a2a,0,9,1.5);   // AI/spawned jets: a stand-in, not a real light (adding lights at runtime = freeze)
+  light.position.set(ex.x-ex.r*3, ex.y, 0); if(light.isLight) m.add(light);   // reach in metres: lights the tail/ground, not the cockpit
   return { list, light };
 }
 function updateAfterburner(dt){
@@ -1927,7 +1928,7 @@ const BOOM=[]; let puffTex=null;
 // THREE.Light forces three.js to recompile every lit material in the scene for the new light count — with
 // explosions firing often, that recompile was a big chunk of the reported lag. Recycling from a fixed pool
 // keeps the active light count constant, so no material ever needs to recompile after boot.
-const BOOM_LIGHTS=[]; let BOOTED=false;
+const BOOM_LIGHTS=[]; let MAKE_LIGHT=false;
 // Show a freshly spawned model to the GPU right away: compile its shaders and, by drawing it once with culling off,
 // upload its textures — otherwise that work lands on the first frame it comes into view (looking left at the airliner).
 function warmObj(obj){ try{ renderer.compile(scene,camera); }catch(e){} const ms=[]; obj.traverse(o=>{ if(o.isMesh&&o.frustumCulled){ o.frustumCulled=false; ms.push(o); } });
@@ -3409,7 +3410,7 @@ async function boot(){
     menuCam();
     initBoomLights(10); CK_FILL=new THREE.PointLight(0xfff4e6,0,9,1.2); scene.add(CK_FILL);          // a fixed pool of explosion flash lights — never add/remove a light at runtime
     warmupFX();                 // compile the explosion shaders now, not during the first real crash/hit
-    BOOTED=true; requestAnimationFrame(frame);
+    requestAnimationFrame(frame);
     $('load').hidden=true; $('menu').hidden=false;
     setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(buildSam,4000); setTimeout(buildCrew,1500); setTimeout(loadLandingSounds,50); setTimeout(buildApproachCloud,1500); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000);
     netInit();
