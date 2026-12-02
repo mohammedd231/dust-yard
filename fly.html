@@ -80,7 +80,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v94</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v95</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -681,8 +681,11 @@ function placeJet(gltf, key){
 // with the renderer's logarithmicDepthBuffer on, these compute depth a different way than everything else in
 // the scene — which can fail the depth test against nearby opaque geometry and make them vanish/flicker.
 // Patch every custom shader in the file with the same standard chunk so they all encode depth consistently.
-const LOGDEPTH_PARS='#ifdef USE_LOGDEPTHBUF\nuniform float logDepthBufFC;\n#endif\n';
-const LOGDEPTH_ADJ='#ifdef USE_LOGDEPTHBUF\ngl_Position.z=log2(max(1e-6,gl_Position.w+1.0))*logDepthBufFC-1.0;gl_Position.z*=gl_Position.w;\n#endif\n';
+// a leading \n on each is required: GLSL preprocessor directives must start their own line, and these get
+// concatenated straight onto the end of whatever GLSL came before them (e.g. "varying float vF; #ifdef …"
+// on one line), which every driver rejects with "invalid character" — silently failing the whole shader.
+const LOGDEPTH_PARS='\n#ifdef USE_LOGDEPTHBUF\nuniform float logDepthBufFC;\n#endif\n';
+const LOGDEPTH_ADJ='\n#ifdef USE_LOGDEPTHBUF\ngl_Position.z=log2(max(1e-6,gl_Position.w+1.0))*logDepthBufFC-1.0;gl_Position.z*=gl_Position.w;\n#endif\n';
 const LOGDEPTH_DEFINES=renderer.capabilities.logarithmicDepthBuffer?{ USE_LOGDEPTHBUF:'' }:{};
 const FLAME_VS='varying vec2 vUv; varying float vF; '+LOGDEPTH_PARS+'void main(){ vUv=uv; vec3 n=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.0); vF=abs(dot(n,normalize(-mv.xyz))); gl_Position=projectionMatrix*mv; '+LOGDEPTH_ADJ+'}';
 const FLAME_FS='uniform vec3 col; uniform float op; uniform float dia; varying vec2 vUv; varying float vF; void main(){ float along=1.0-vUv.y; float a=pow(along,1.3)*pow(vF,1.3); float d=1.0+dia*0.9*smoothstep(0.55,1.0,sin(vUv.y*34.0)); gl_FragColor=vec4(col*d, clamp(a*op*d,0.0,1.0)); }';
