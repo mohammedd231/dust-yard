@@ -80,7 +80,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v91</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v92</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -677,11 +677,18 @@ function placeJet(gltf, key){
   HJ[key]=J; buildCollision(J); setupCockpit(J, JETS[key].cockpit); return J;
 }
 // ---- afterburner flame: soft shader cones at each nozzle (native model units, so they scale with the jet) ----
-const FLAME_VS='varying vec2 vUv; varying float vF; void main(){ vUv=uv; vec3 n=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.0); vF=abs(dot(n,normalize(-mv.xyz))); gl_Position=projectionMatrix*mv; }';
+// Custom ShaderMaterials don't automatically get logarithmic-depth support the way built-in materials do, so
+// with the renderer's logarithmicDepthBuffer on, these compute depth a different way than everything else in
+// the scene — which can fail the depth test against nearby opaque geometry and make them vanish/flicker.
+// Patch every custom shader in the file with the same standard chunk so they all encode depth consistently.
+const LOGDEPTH_PARS='#ifdef USE_LOGDEPTHBUF\nuniform float logDepthBufFC;\n#endif\n';
+const LOGDEPTH_ADJ='#ifdef USE_LOGDEPTHBUF\ngl_Position.z=log2(max(1e-6,gl_Position.w+1.0))*logDepthBufFC-1.0;gl_Position.z*=gl_Position.w;\n#endif\n';
+const LOGDEPTH_DEFINES=renderer.capabilities.logarithmicDepthBuffer?{ USE_LOGDEPTHBUF:'' }:{};
+const FLAME_VS='varying vec2 vUv; varying float vF; '+LOGDEPTH_PARS+'void main(){ vUv=uv; vec3 n=normalize(normalMatrix*normal); vec4 mv=modelViewMatrix*vec4(position,1.0); vF=abs(dot(n,normalize(-mv.xyz))); gl_Position=projectionMatrix*mv; '+LOGDEPTH_ADJ+'}';
 const FLAME_FS='uniform vec3 col; uniform float op; uniform float dia; varying vec2 vUv; varying float vF; void main(){ float along=1.0-vUv.y; float a=pow(along,1.3)*pow(vF,1.3); float d=1.0+dia*0.9*smoothstep(0.55,1.0,sin(vUv.y*34.0)); gl_FragColor=vec4(col*d, clamp(a*op*d,0.0,1.0)); }';
 function flameCone(r,len,color){
   const m=new THREE.Mesh(new THREE.ConeGeometry(r,len,20,1,true), new THREE.ShaderMaterial({
-    uniforms:{ col:{value:new THREE.Color(color)}, op:{value:0}, dia:{value:0} }, vertexShader:FLAME_VS, fragmentShader:FLAME_FS,
+    uniforms:{ col:{value:new THREE.Color(color)}, op:{value:0}, dia:{value:0} }, vertexShader:FLAME_VS, fragmentShader:FLAME_FS, defines:LOGDEPTH_DEFINES,
     transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide }));
   m.geometry.translate(0,len/2,0);    // wide base at the origin (the nozzle), apex up local +Y...
   m.rotation.z=Math.PI/2;             // ...rotated so the apex points aft (model -X)
@@ -954,7 +961,7 @@ function updateAfterburner(dt){
 }
 // ---- high-G condensation: a vapor sheet over the wings/strakes and vortex trails off the wingtips ----
 // The wing outline is measured from each model's own vertices (leading / trailing edge at several span stations).
-const VAPOR_VS='varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }';
+const VAPOR_VS='varying vec2 vUv; '+LOGDEPTH_PARS+'void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); '+LOGDEPTH_ADJ+'}';
 const VAPOR_FS=`uniform float t; uniform float k; uniform float lay; varying vec2 vUv;
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1.0,0.0)),f.x),mix(h(i+vec2(0.0,1.0)),h(i+vec2(1.0,1.0)),f.x),f.y); }
@@ -992,7 +999,7 @@ function addVapor(m){
         pos.push(x/S,(q.y+lift)/S,side*q.z/S); uv.push(u,j/(st.length-1)); }); });
     for(let j=0;j<st.length-1;j++) for(let i=0;i<U.length-1;i++){ const a=j*U.length+i, b=a+1, c=a+U.length, d=c+1; idx.push(a,c,b,b,c,d); }
     const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3)); g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2)); g.setIndex(idx);
-    const mat=new THREE.ShaderMaterial({ uniforms:{ t:{value:0}, k:{value:0}, lay:{value:lay} }, vertexShader:VAPOR_VS, fragmentShader:VAPOR_FS, transparent:true, depthWrite:false, side:THREE.DoubleSide });
+    const mat=new THREE.ShaderMaterial({ uniforms:{ t:{value:0}, k:{value:0}, lay:{value:lay} }, vertexShader:VAPOR_VS, fragmentShader:VAPOR_FS, defines:LOGDEPTH_DEFINES, transparent:true, depthWrite:false, side:THREE.DoubleSide });
     const me=new THREE.Mesh(g,mat); me.renderOrder=4; me.visible=false; me.frustumCulled=false; grp.add(me); mats.push(mat);
   }
   return { grp, mats };
@@ -1003,8 +1010,8 @@ const TR_N=56;
 function makeTrail(){ const pos=new Float32Array(TR_N*2*3), al=new Float32Array(TR_N*2), idx=[];
   for(let i=0;i<TR_N-1;i++){ const a=i*2; idx.push(a,a+1,a+2,a+1,a+3,a+2); }
   const g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3)); g.setAttribute('a',new THREE.BufferAttribute(al,1)); g.setIndex(idx);
-  const mat=new THREE.ShaderMaterial({ vertexShader:'attribute float a; varying float vA; void main(){ vA=a; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader:'varying float vA; void main(){ gl_FragColor=vec4(0.96,0.98,1.0,vA); }', transparent:true, depthWrite:false, side:THREE.DoubleSide });
+  const mat=new THREE.ShaderMaterial({ vertexShader:'attribute float a; varying float vA; '+LOGDEPTH_PARS+'void main(){ vA=a; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); '+LOGDEPTH_ADJ+'}',
+    fragmentShader:'varying float vA; void main(){ gl_FragColor=vec4(0.96,0.98,1.0,vA); }', defines:LOGDEPTH_DEFINES, transparent:true, depthWrite:false, side:THREE.DoubleSide });
   const me=new THREE.Mesh(g,mat); me.frustumCulled=false; me.renderOrder=4; scene.add(me);
   return { me, pts:[], pos, al }; }
 const _tw=new V3(), _tr=new V3();
@@ -2218,8 +2225,8 @@ function tgpInit(){
   if(TGP.rt) return;
   TGP.rt=new THREE.WebGLRenderTarget(512,512);
   TGP.cam=new THREE.PerspectiveCamera(4,1,4,60000);
-  TGP.mat=new THREE.ShaderMaterial({ uniforms:{ map:{ value:TGP.rt.texture }, t:{ value:0 } }, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3,
-    vertexShader:'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  TGP.mat=new THREE.ShaderMaterial({ uniforms:{ map:{ value:TGP.rt.texture }, t:{ value:0 } }, defines:LOGDEPTH_DEFINES, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-3, polygonOffsetUnits:-3,
+    vertexShader:'varying vec2 vUv; '+LOGDEPTH_PARS+'void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); '+LOGDEPTH_ADJ+'}',
     fragmentShader:`uniform sampler2D map; uniform float t; varying vec2 vUv;
       float h(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
       void main(){ vec3 c=texture2D(map,vUv).rgb; float l=dot(c,vec3(0.30,0.59,0.11));
