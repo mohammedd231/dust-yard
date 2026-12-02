@@ -1845,7 +1845,7 @@ function turbN(t,s){                                    // smooth, wave-like val
 function flareCurve(u){ return 0.27*u + 1.46*u*u - 0.73*u*u*u; }   // f(0)=0, f'(0)=0.27 (soft touchdown), f(1)=1, f'(1)=1 (matches glideslope)
 function initApproach(st, cfg){
   st.cfg=cfg; st.d=cfg.dist; st.v=cfg.vApp; st.seed=Math.random()*100; st.tt=0;
-  st.flareD=cfg.flareH/GS_TAN;
+  st.flareD=cfg.flareH/GS_TAN; st.cloudT=0; st.vacc=0;
 }
 // advances the approach; returns true at touchdown
 function stepApproach(st, J, dt){
@@ -1861,6 +1861,7 @@ function stepApproach(st, J, dt){
   const pPitch= turbN(t*1.1, s+37)*c.tPitch*amp;
   const yaw   = turbN(t*0.6, s+51)*c.tYaw*amp;
   J.obj.position.set(st.td.x+driftX, st.td.y+h+bumpY, st.td.z+st.d);
+  if(c.smoke&&Math.abs(st.d-APP_CLOUD.d)<APP_CLOUD.len*0.5) emitAirVortex(st, J, c.smoke, dt);   // flying through the mist
   const pitch=lerp(c.pApp, c.pFlare, smoothT(st.flareD, st.flareD*0.15, st.d)) + pPitch;   // nose comes UP into the flare
   st.tp=pitch-pPitch;
   J.obj.quaternion.setFromEuler(_mEu.set(pitch, yaw, roll));
@@ -1906,23 +1907,58 @@ function updateTireSmoke(dt){
     const p=TSMOKE[i]; p.t+=dt;
     const r2=Math.max(p.r*p.r,0.01);
     const om=p.G/(2*Math.PI*r2)*(1-Math.exp(-r2/(p.rc*p.rc)));            // Lamb–Oseen angular speed
-    p.a+=om*dt*(1-0.5*smoothT(1.5,p.life,p.t));                           // vortex decays as it ages
+    p.a+=om*dt*(p.op?1:1-0.5*smoothT(1.5,p.life,p.t));                           // vortex decays as it ages
     p.r+=-(p.r-p.rT)*1.1*dt;                                              // entrained in toward its ring radius
     p.cx+=p.side*p.drift*dt; p.cy=Math.max(RWTOP+p.rc*0.9, p.cy-0.15*dt);  // ground effect: drifts outboard, sinks slightly
     p.vz*=Math.exp(-1.5*dt);
     const u=p.r*Math.cos(p.a), w=p.r*Math.sin(p.a);
     p.s.position.set(p.cx+p.side*u, Math.max(RWTOP+0.2, p.cy+w), p.s.position.z+p.vz*dt);
     const fadeIn=smoothT(0,0.15,p.t), fade=1-smoothT(p.life*0.45,p.life,p.t);
-    p.s.material.opacity=0.32*fadeIn*fade;
+    p.s.material.opacity=(p.op||0.32)*fadeIn*fade;
     const sz=p.size*(1+p.t*0.7); p.s.scale.set(sz,sz,1);
     p.s.material.rotation=p.rot+p.t*0.5;
     if(p.t>=p.life){ scene.remove(p.s); p.s.material.dispose(); TSMOKE.splice(i,1); }
   }
 }
+// ---- a small low cloud sitting on the final approach, and the vortices it reveals ----
+// Like the 787 photo: when a jet on final flies through a patch of mist, the wingtip vortices suck the mist into
+// big spiral swirls behind each wing, with a thin white condensation stream trailing right off each wingtip.
+// Both arrivals fly the same 3° glideslope, so one cloud at 1.5 km out (≈ 80 m up) catches both of them.
+const APP_CLOUD={ d:1500, len:190, built:false, puffs:[] };
+function buildApproachCloud(){
+  if(APP_CLOUD.built) return; APP_CLOUD.built=true;
+  const cz=RW_TD_Z+APP_CLOUD.d, cy=RWTOP+APP_CLOUD.d*GS_TAN;
+  const mat=new THREE.SpriteMaterial({ map:getPuff(), color:0xf2f4f6, transparent:true, opacity:0.5, depthWrite:false, fog:true });
+  for(let i=0;i<26;i++){
+    const sp=new THREE.Sprite(mat), sz=28+Math.random()*42;
+    sp.position.set(RWX+(Math.random()-0.5)*110, cy+(Math.random()-0.45)*26, cz+(Math.random()-0.5)*APP_CLOUD.len*0.9);
+    sp.scale.set(sz, sz*(0.55+Math.random()*0.25), 1); scene.add(sp); APP_CLOUD.puffs.push(sp);
+  }
+}
+function emitAirVortex(st, J, sc, dt){
+  if(TSMOKE.length>2400) return;
+  st.cloudT=(st.cloudT||0)+dt; st.vacc=(st.vacc||0)+sc.airRate*dt; const n=Math.floor(st.vacc); st.vacc-=n;
+  const P=J.obj.position, rc=sc.rc*1.15, G=sc.spin*2*Math.PI*rc*rc/0.632;
+  for(const side of [-1,1]) for(let i=0;i<n;i++){
+    const cx=P.x+side*sc.halfSpan*0.85, cy=P.y+sc.wingY;
+    const tip=Math.random()<0.25;                                         // tight condensation stream right off the tip
+    const r=tip?rc*(0.04+Math.random()*0.1):rc*(0.15+Math.random()*1.9);
+    // the mist leaves the wing as a flat sheet (inboard of the core, a = π) that the vortex winds into a spiral.
+    // Pre-wind each new slice by how long the jet has been in the cloud, so every slice of the tube shows the
+    // SAME winding stage → one clean spiral when you look down the tube, instead of a blurred disc.
+    const r2=r*r, om=G/(2*Math.PI*r2)*(1-Math.exp(-r2/(rc*rc)));
+    const a=tip?Math.random()*Math.PI*2:Math.PI+(Math.random()-0.5)*0.12+om*st.cloudT;
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:0xf4f6f8, transparent:true, opacity:0, depthWrite:false }));
+    sp.position.set(cx+side*r*Math.cos(a), cy+r*Math.sin(a), P.z+sc.gearZ+(Math.random()-0.5)*rc*0.5);
+    scene.add(sp);
+    TSMOKE.push({ s:sp, side, cx, cy, r, a, G, rc, rT:r, drift:0, vz:-st.v*0.05, t:0,
+      life:(tip?3:6)+Math.random()*2.5, size:(tip?0.5:1)*sc.size*1.4*(0.7+Math.random()*0.6), rot:Math.random()*6, op:tip?0.5:0.3 });
+  }
+}
 const AIRLINER={ J:null, t:0, phase:'none', td:new V3(RWX,RWTOP,RW_TD_Z), snd:null, tp:0, squat:0, squatV:0 };
 const AIRLINER_CFG={ dist:3400, vApp:145*KT, vTd:138*KT, flareH:14, pApp:0.035, pFlare:0.085,
   tY:1.4, tX:2.2, tRoll:0.035, tPitch:0.007, tYaw:0.008, decel:2.3, vEnd:6,
-  smoke:{ gearX:4.8, gearZ:2, halfSpan:30, wingY:5.5, rc:5.5, spin:3.2, size:1.8, puffs:6, dur:1.0 } };
+  smoke:{ gearX:4.8, gearZ:2, halfSpan:30, wingY:5.5, rc:5.5, spin:3.2, size:1.8, puffs:6, dur:1.0, airRate:130 } };
 function spawnAirliner(){
   loadGLB(JETS.boeing.file).then(g=>{
     const J=buildJet(g,JETS.boeing); deployBoeingGear(J,g);
@@ -1953,7 +1989,7 @@ function updateAirliner(dt){
 const F16LAND={ J:null, t:0, phase:'none', td:new V3(RWX,RWTOP,RW_TD_Z), snd:null, tp:0, chuteOn:false, squat:0, squatV:0 };
 const F16LAND_CFG={ dist:2400, vApp:138*KT, vTd:130*KT, flareH:9, pApp:0.05, pFlare:0.11,
   tY:1.8, tX:2.6, tRoll:0.06, tPitch:0.012, tYaw:0.01, decel:3.0, vEnd:8,
-  smoke:{ gearX:1.2, gearZ:1, halfSpan:4.8, wingY:1.9, rc:1.6, spin:4.5, size:0.55, puffs:4, dur:0.7 } };
+  smoke:{ gearX:1.2, gearZ:1, halfSpan:4.8, wingY:1.9, rc:1.6, spin:4.5, size:0.55, puffs:4, dur:0.7, airRate:80 } };
 function spawnF16Lander(){
   loadGLB(JETS.f16.file).then(g=>{
     const J=buildJet(g,JETS.f16);
@@ -2660,7 +2696,7 @@ async function boot(){
     warmupFX();                 // compile the explosion shaders now, not during the first real crash/hit
     requestAnimationFrame(frame);
     $('load').hidden=true; $('menu').hidden=false;
-    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(loadLandingSounds,50); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000);
+    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(loadLandingSounds,50); setTimeout(buildApproachCloud,1500); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000);
     netInit();
   }catch(e){ showErr(e.message||String(e)); }
 }
