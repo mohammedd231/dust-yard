@@ -80,7 +80,7 @@
 <body>
 <div id="load"><div id="loadtxt">Loading the airbase…</div><div id="bar"><div id="barf"></div></div></div>
 <div id="dbg" hidden style="position:fixed;left:8px;bottom:8px;z-index:30;color:#ff8a8a;font:12px/1.4 monospace;background:rgba(0,0,0,.7);padding:6px 9px;border-radius:6px;max-width:92vw;white-space:pre-wrap;"></div>
-<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v88</div>
+<div style="position:fixed;right:8px;bottom:8px;z-index:30;color:#59c08a;font:11px monospace;opacity:.6">build v89</div>
 <canvas id="c"></canvas>
 <a class="home" href="/">← Dust Yard</a>
 <div id="net">offline</div>
@@ -1606,6 +1606,22 @@ function explode(p,big){
     sp.position.copy(p); scene.add(sp); BOOM.push({ o:sp, t:0, life:spark?1.2+Math.random():(big?8+Math.random()*6:3+Math.random()*3), kind:spark?'spark':'smoke', sc,
       v:new V3(Math.random()-.5,Math.random()*0.8+0.2,Math.random()-.5).multiplyScalar(spark?(big?80:45):(big?20:12)) }); }
 }
+// First-time shader compilation for the explosion materials (additive fireball, point light, additive/normal
+// sprites) used to show up as a stutter on the very first real explosion. Build one of each, invisible far
+// below the terrain, and force the GPU to compile+link them right now via renderer.compile — then discard
+// them, so the first real explode() call just plays, instead of hitching while the driver compiles shaders.
+function warmupFX(){
+  const p=new V3(0,-9999,0), tmp=[];
+  const fire=new THREE.Mesh(new THREE.SphereGeometry(1,16,12), new THREE.MeshBasicMaterial({ color:0xff7a2e, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false }));
+  fire.position.copy(p); scene.add(fire); tmp.push(fire);
+  const light=new THREE.PointLight(0xff8a3a,8,260); light.position.copy(p); scene.add(light); tmp.push(light);
+  const spark=new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:0xffa040, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending }));
+  spark.position.copy(p); scene.add(spark); tmp.push(spark);
+  const smoke=new THREE.Sprite(new THREE.SpriteMaterial({ map:getPuff(), color:0x262628, transparent:true, depthWrite:false, blending:THREE.NormalBlending }));
+  smoke.position.copy(p); scene.add(smoke); tmp.push(smoke);
+  try{ renderer.compile(scene,camera); }catch(e){}
+  for(const o of tmp){ scene.remove(o); if(o.geometry) o.geometry.dispose(); if(o.material) o.material.dispose(); }
+}
 function updateBoom(dt){
   for(let i=BOOM.length-1;i>=0;i--){ const b=BOOM[i]; b.t+=dt; const k=b.t/b.life;
     if(k>=1){ scene.remove(b.o); BOOM.splice(i,1); continue; }
@@ -2476,6 +2492,7 @@ async function boot(){
     setLoad(78,'Loading the boarding ladders…');
     const ladder=await loadGLB('models/fly/ladder.glb'); placeLadders(ladder); setLoad(90,'Dressing the scene…');
     menuCam();
+    warmupFX();                 // compile the explosion shaders now, not during the first real crash/hit
     requestAnimationFrame(frame);
     $('load').hidden=true; $('menu').hidden=false;
     setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(loadLandingSounds,50); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000);
