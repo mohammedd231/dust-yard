@@ -439,6 +439,15 @@ const JETS={
                        ...hsurf('elevon',-19.5,-10.5, 31,50.5, -4.8,-1.8, -10.5,-3.2),          // outboard flaperons
                        rudder(-35.6,7.6,-44.6,30) ],
             arm:[ { w:'aim9', p:[-9,-0.6,55] }, { w:'jdam', p:[-7,-6.2,41] } ],
+            // cockpit: eye just ahead of the reclined seat's headrest; three MFDs + the up-front display under the HUD
+            eye:[64.8,11.3],
+            ckHide:[ { src:'Object_8', use:'seatTop', hinge:[62,9,0], axis:[1,0,0],          // headrest + upper seat back: hidden from inside so you can look back over the wing
+                       cut:[[60.3,0,0,1,0,0],[64.4,0,0,-1,0,0],[0,7.0,0,0,1,0],[0,0,-2.9,0,0,1],[0,0,2.9,0,0,-1]] } ],
+            cockpit:{ hud:{ c:[73.4,11.2,0], w:2.4, h:2.3 }, glow:[70,9.5,0],
+              items:[ { k:'fcr', c:[73.193,8.024,-2.077], n:[-0.966,0.259,0], w:1.602, h:1.425 },
+                      { k:'hsd', c:[73.029,7.411,0.089], n:[-0.966,0.259,0], w:1.504, h:1.436 },
+                      { k:'rwr', c:[73.193,8.024,2.351], n:[-0.966,0.259,-0], w:1.533, h:1.425 },
+                      { k:'ded', c:[71.942,9.913,0.005], n:[-0.851,-0.526,0], w:1.31, h:0.764 } ] },
             gear:gear3(27,'LandingLight_7','LandingOff_5') },
   rafale: { name:'Dassault Rafale M',   file:'models/fly/rafale.glb',  fit:15.27,
             canopy:{ nodes:['Rafale-canopy_1'], frameFrom:['Object_4'], side:true, closed:0, open:1.2 },  // side-hinged, swings open to the right
@@ -448,6 +457,15 @@ const JETS={
                        ...hsurf('elevon',-25.5,-15.3, 31,50, -2.4,1.6, -15.3,-0.9),
                        rudder(-34.8,9.8,-43.6,30.2) ],
             arm:[ { w:'aim9', p:[-11,0.8,55] }, { w:'jdam', p:[-9,-5.4,41] } ],
+            // cockpit: strongly reclined seat, eye ahead of the headrest; two MFDs, the head-level display and the centre screen
+            eye:[63.6,10.3],
+            ckHide:[ { src:'Object_8', use:'seatTop', hinge:[61,8,0], axis:[1,0,0],
+                       cut:[[59.8,0,0,1,0,0],[63.9,0,0,-1,0,0],[0,5.5,0,0,1,0],[0,0,-2.6,0,0,1],[0,0,2.6,0,0,-1]] } ],
+            cockpit:{ hud:{ c:[71.4,9.96,0], w:2.0, h:1.9 }, glow:[68.5,9,0],
+              items:[ { k:'fcr', c:[72.055,7.757,-1.611], n:[-0.98,0.199,-0], w:1.258, h:1.128 },
+                      { k:'hsd', c:[69.69,9.147,0.004], n:[-0.912,0.41,0], w:1.251, h:0.742 },
+                      { k:'ded', c:[69.396,8.494,0.042], n:[-0.912,0.41,0], w:1.035, h:0.529 },
+                      { k:'rwr', c:[72.041,7.773,1.71], n:[-0.978,0.198,-0.06], w:1.163, h:1.15 } ] },
             gear:gear3(40,'Rafale-landingOnLight_7','Rafale-landingOff_5') },
   jf17:   { name:'JF-17 Thunder',       file:'models/fly/jf17.glb',    fit:14.93, canopy:{ nodes:['Object026_JF-17_0','Object033_JF-17_glass_0'], closed:-0.99, open:0 }, // frame + glass, modelled raised
             exhaust:{ x:-5.5, y:1.97, z:[0], r:0.5 },
@@ -461,6 +479,16 @@ const JETS={
               {n:'Object040_JF-17_0',use:'flap',side:-1,hinge:1},
             ],
             arm:[ { w:'aim9', p:[-1.8,1.5,4.3] }, { w:'jdam', p:[-0.8,1.2,2.3] } ],
+            // cockpit (this model is in metres): eye ahead of the headrest; attitude display left, map right,
+            // radar in the lower centre, the up-front panel's small display, HUD above the panel
+            eye:[3.95,2.48],
+            ckHide:[ { src:'body_JF-17_0', use:'seatTop', hinge:[3.7,2.2,0], axis:[1,0,0],
+                       cut:[[3.5,0,0,1,0,0],[3.93,0,0,-1,0,0],[0,1.95,0,0,1,0],[0,0,-0.4,0,0,1],[0,0,0.4,0,0,-1]] } ],
+            cockpit:{ hud:{ c:[4.52,2.45,0], w:0.17, h:0.14 }, glow:[4.3,2.3,0],
+              items:[ { k:'adi', c:[4.589,2.157,-0.174], n:[-0.958,0.287,0.01], w:0.113, h:0.095 },
+                      { k:'hsd', c:[4.589,2.157,0.188], n:[-0.958,0.287,-0.01], w:0.118, h:0.095 },
+                      { k:'ded', c:[4.517,2.214,0.012], n:[-0.941,-0.34,-0.001], w:0.084, h:0.045 },
+                      { k:'fcr', c:[4.572,2.094,0.013], n:[-0.958,0.287,-0.002], w:0.107, h:0.067 } ] },
             gear:{ legs:[ {mesh:'Object024_JF-17_0',              axis:'z', angle: 1.55},   // nose leg folds forward
                           {mesh:'Object023_JF-17_0', where:{zMax:0}, axis:'x', angle:-1.5},  // left main folds inward
                           {mesh:'Object023_JF-17_0', where:{zMin:0}, axis:'x', angle: 1.5} ],
