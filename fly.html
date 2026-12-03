@@ -3580,7 +3580,8 @@ function updateNet(dt){
         const has=J.chutes&&J.chutes.length;                                   // mirror their drag chute
         if(r.pc&&!has&&CHUTE_SRC) deployChutes(J); else if(!r.pc&&has) releaseChutes(J,r.vel); } }
     if(r.tag&&r.tagAway!==!!r.away){ r.tagAway=!!r.away; scene.remove(r.tag); r.tag.material.map.dispose(); r.tag=nameTag(r.n+(r.away?' (away)':'')); scene.add(r.tag); }
-    if(r.tag){ r.tag.visible=r.av.visible||!!jetOn; r.tag.position.copy(r.shown); r.tag.position.y+=r.av.visible?2.4:5.5; }
+    // names only over people on foot — jets in the sky carry no label (find them yourself; the radar still names them)
+    if(r.tag){ r.tag.visible=r.av.visible; r.tag.position.copy(r.shown); r.tag.position.y+=r.av.visible?2.4:5.5; }
   }
   // each player has their own parked hangar jets locally — someone else flying the same type doesn't
   // take yours away, it's a separate jet rendered as their own remote model
