@@ -2092,7 +2092,7 @@ function bbStep(pool,dt){
   }
   pool.live=live;
   for(const nm of ['position','color','size','alpha','rot','str']) pool.geo.attributes[nm].needsUpdate=true;
-  if(pool.sort&&live){ camera.getWorldPosition(_bbc); const D=BB.depth;                       // back to front: dark column and pale crown layer correctly
+  if(pool.sort&&live&&((pool.fr=(pool.fr||0)+1)%3===0)){ camera.getWorldPosition(_bbc); const D=BB.depth;                       // back to front: dark column and pale crown layer correctly
     for(let i=0;i<n;i++) D[i]=P[i].on?-((A.position[i*3]-_bbc.x)**2+(A.position[i*3+1]-_bbc.y)**2+(A.position[i*3+2]-_bbc.z)**2):1e12;
     const arr=Array.from(pool.idx); arr.sort((a,b)=>D[a]-D[b]); pool.idx.set(arr); pool.geo.index.needsUpdate=true; }
 }
@@ -3155,8 +3155,9 @@ function updateGun(dt){
       const p=P.pos.clone().addScaledVector(f,9).addScaledVector(up,0.6);
       const v=P.vel.clone().addScaledVector(f,GUN.v).add(_gv1.set((Math.random()-.5)*9,(Math.random()-.5)*9,(Math.random()-.5)*9));   // ~0.5° dispersion
       const m=new THREE.Mesh(GUN.geo||(GUN.geo=new THREE.BoxGeometry(0.4,0.4,16)), gunTracerMat()); m.frustumCulled=false;      // fatter, longer tracer
-      if(!GUN.glowMat) GUN.glowMat=new THREE.SpriteMaterial({ map:getGlow(), color:0xffb040, transparent:true, opacity:0.9, blending:THREE.AdditiveBlending, depthWrite:false });
-      for(const z of [-5,0,5]){ const gl=new THREE.Sprite(GUN.glowMat); gl.scale.setScalar(3.2); gl.position.z=z; m.add(gl); }                        // glow along it so it reads at range
+      // one glow dot of FIXED screen size (not world size): readable far away, and never a screen-filling quad next to the cockpit
+      if(!GUN.glowMat) GUN.glowMat=new THREE.SpriteMaterial({ map:getGlow(), color:0xffb040, transparent:true, opacity:0.95, blending:THREE.AdditiveBlending, depthWrite:false, sizeAttenuation:false });
+      { const gl=new THREE.Sprite(GUN.glowMat); gl.scale.setScalar(0.014); m.add(gl); }
       scene.add(m);
       GUN.bullets.push({ p, v, prev:p.clone(), t:0, m }); }
   } else GUN.acc=0;
@@ -3538,8 +3539,13 @@ function drawRadar(){
 
 // ---------- loop ----------
 let last=performance.now();
+// adaptive resolution: if the GPU can't keep up (avg frame > 24 ms over 2 s), drop to 1x pixel ratio
+const PERF={ acc:0, n:0, low:false };
+function perfWatch(rawDt){ if(PERF.low||MODE==='menu') return; PERF.acc+=rawDt; PERF.n++;
+  if(PERF.acc>2){ if(PERF.acc/PERF.n>0.024&&renderer.getPixelRatio()>1){ PERF.low=true; renderer.setPixelRatio(1); renderer.setSize(innerWidth,innerHeight); } PERF.acc=0; PERF.n=0; } }
 function frame(t){
   requestAnimationFrame(frame);
+  perfWatch(Math.min((t-last)/1000,0.2));
   const dt=Math.min((t-last)/1000,0.05); last=t;
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateMission(dt); updateCam(dt); hud(); }
