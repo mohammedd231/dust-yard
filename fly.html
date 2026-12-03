@@ -130,6 +130,7 @@
   </div>
   <button class="jetbtn" id="armbtn" aria-pressed="false" type="button">Armed jet · 2× AIM-9 + 2× 2,000 lb JDAM</button>
   <button class="jetbtn" id="liverybtn" aria-pressed="false" type="button">F-16 paint · Standard grey</button>
+  <button class="jetbtn" id="gfxbtn" aria-pressed="false" type="button">Graphics · Full</button>
   <button id="go">Walk out to the hangars</button>
   <button id="missionbtn" type="button">Mission: Escort the airliner</button>
   <div id="netmenu"></div>
@@ -188,8 +189,11 @@ const TUNE={
 // logarithmicDepthBuffer: with near 0.05-0.3 and far 42000, the standard depth buffer has almost no precision
 // left for anything more than a couple hundred metres out — from high altitude, with the ground and runway
 // pushed way out into that starved range, overlapping surfaces swap depth order every frame and flicker/flash.
-const renderer=new THREE.WebGLRenderer({ canvas:$('c'), antialias:true, powerPreference:'high-performance', logarithmicDepthBuffer:true });
-renderer.setPixelRatio(Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight);
+// LIGHT graphics (menu button, saved, applied on reload) for low-end PCs: no anti-aliasing, 1x resolution, no shadows,
+// no background Boeing / F-16 landings, fewer trees and clouds, and only your own cockpit screens drawn
+let LIGHT=false; try{ LIGHT=localStorage.getItem('dustyard.gfx')==='light'; }catch(e){}
+const renderer=new THREE.WebGLRenderer({ canvas:$('c'), antialias:!LIGHT, powerPreference:'high-performance', logarithmicDepthBuffer:true });
+renderer.setPixelRatio(LIGHT?1:Math.min(devicePixelRatio,1.5)); renderer.setSize(innerWidth,innerHeight);
 const scene=new THREE.Scene();
 let FOG=0xaac3d6; scene.fog=new THREE.Fog(FOG,1800,17500);
 const camera=new THREE.PerspectiveCamera(62, innerWidth/innerHeight, 0.3, 42000);
@@ -205,7 +209,7 @@ let todMode=localStorage.getItem('dustyard.tod')||'day';
   const pm=new THREE.PMREMGenerator(renderer); scene.environment=pm.fromEquirectangular(tex).texture; tex.dispose(); pm.dispose(); }
 const sun=new THREE.DirectionalLight(0xfff0d4,1.0); sun.position.set(-0.45,1,0.35).multiplyScalar(10000); scene.add(sun);
 // real-time shadows: one sun shadow map that follows whatever you're looking at (jet, pilot on foot, the hangars)
-renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled=!LIGHT; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 let SUN_DIR=new V3(-0.45,1,0.35).normalize();
 sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.04;
 scene.add(sun.target);
@@ -384,7 +388,7 @@ function buildAirfield(){
 }
 function buildTrees(){
   const geo=new THREE.ConeGeometry(5,16,6); geo.translate(0,8,0);
-  const N=2200, mesh=new THREE.InstancedMesh(geo, new THREE.MeshPhongMaterial({ color:0x2f4a2a, flatShading:true }), N);
+  const N=LIGHT?700:2200, mesh=new THREE.InstancedMesh(geo, new THREE.MeshPhongMaterial({ color:0x2f4a2a, flatShading:true }), N);
   const m=new THREE.Matrix4(),q=new Q(),s=new V3(),p=new V3(); let n=0,tries=0;
   while(n<N&&tries<40000){ tries++;
     const cx=(hash2(tries,1.7)-.5)*16000, cz=(hash2(tries,9.1)-.5)*16000, k=Math.floor(hash2(tries,3.3)*12)+4;
@@ -399,7 +403,7 @@ function buildClouds(){
     const gr=g.createRadialGradient(64,64,4,64,64,62); gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(.5,'rgba(255,255,255,.55)'); gr.addColorStop(1,'rgba(255,255,255,0)');
     g.fillStyle=gr; g.fillRect(0,0,128,128); return new THREE.CanvasTexture(c); })();
   const mat=new THREE.SpriteMaterial({ map:puff, transparent:true, opacity:.82, depthWrite:false, fog:true });
-  for(let i=0;i<110;i++){ const cx=(hash2(i,4.2)-.5)*32000, cz=(hash2(i,8.8)-.5)*32000, cy=2200+hash2(i,1.1)*900, k=4+Math.floor(hash2(i,2.2)*5);
+  for(let i=0;i<(LIGHT?45:110);i++){ const cx=(hash2(i,4.2)-.5)*32000, cz=(hash2(i,8.8)-.5)*32000, cy=2200+hash2(i,1.1)*900, k=4+Math.floor(hash2(i,2.2)*5);
     for(let j=0;j<k;j++){ const sp=new THREE.Sprite(mat), sz=380+hash2(i,j)*520; sp.scale.set(sz,sz*.55,1);
       sp.position.set(cx+(hash2(j,i)-.5)*900, cy+(hash2(j+1,i)-.5)*160, cz+(hash2(i,j+2)-.5)*700); scene.add(sp); } }
 }
@@ -2767,6 +2771,8 @@ function setArmed(v){ ARMED=v; try{ localStorage.setItem('dustyard.armed',v?'1':
   for(const k in HJ) if(HJ[k]!==PLANE||MODE==='menu'||MODE==='ground') rearm(HJ[k]); }
 { const b=$('armbtn'); if(b){ b.setAttribute('aria-pressed',ARMED?'true':'false'); b.addEventListener('click',()=>setArmed(!ARMED)); } }
 { const b=$('liverybtn'); if(b){ setLivery(LIVERY_ON); b.addEventListener('click',()=>setLivery(!LIVERY_ON)); } }
+{ const b=$('gfxbtn'); if(b){ b.setAttribute('aria-pressed',LIGHT?'true':'false'); b.textContent=LIGHT?'Graphics · Light (for low-end PCs) — click for Full':'Graphics · Full — click for Light (low-end PCs)';
+    b.addEventListener('click',()=>{ try{ localStorage.setItem('dustyard.gfx',LIGHT?'full':'light'); }catch(e){} b.textContent='Reloading…'; location.reload(); }); } }
 
 // ---- AIM-9: lock (T), fire (Space), proportional-navigation guidance, smoke trail, launch sound ----
 const CMB={ lock:null, missiles:[], smoke:[], mid:0, tone:null, toneG:null };
@@ -3649,7 +3655,7 @@ function frame(t){
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateMission(dt); updateCam(dt); hud(); }
   else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
-  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateRadio(); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateGun(dt); updateSam(dt); updateCrew(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt); updateWrecks(dt); updateFlares(dt); updateBigBoom(dt);
+  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateRadio(); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateGun(dt); updateSam(dt); updateCrew(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) if(!LIGHT||HJ[k]===PLANE) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt); updateWrecks(dt); updateFlares(dt); updateBigBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   tgpRender(); applyHitShake(dt);
   renderer.render(scene,camera);
@@ -3671,7 +3677,7 @@ async function boot(){
     warmupFX();                 // compile the explosion shaders now, not during the first real crash/hit
     requestAnimationFrame(frame);
     $('load').hidden=true; $('menu').hidden=false;
-    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(buildSam,4000); setTimeout(buildCrew,1500); setTimeout(loadLandingSounds,50); setTimeout(buildApproachCloud,1500); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000);
+    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(buildSam,4000); setTimeout(buildCrew,1500); setTimeout(loadLandingSounds,50); if(!LIGHT){ setTimeout(buildApproachCloud,1500); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000); }
     netInit();
   }catch(e){ showErr(e.message||String(e)); }
 }
