@@ -3135,6 +3135,7 @@ function gunSound(on){
 }
 function gunTargets(){
   const L=[]; if(DRONE.J&&DRONE.alive) L.push({ id:'drone', p:DRONE.pos, r:8, need:3 });
+  if(SAM.grp&&!SAM.dead) L.push({ id:'sam', p:(SAM.gunP||(SAM.gunP=new V3())).copy(SAM.site).setY(SAM.site.y+3), r:9, need:8 });   // the Patriot launcher: 8 hits strafing
   for(const r of NET.remotes.values()) if(r.m==='f') L.push({ id:r.id, p:r.shown, r:7.5, need:5, n:r.n });
   return L;
 }
@@ -3170,6 +3171,7 @@ function updateGun(dt){
       if(w.sub(d.multiplyScalar(u)).length()<tg.r){ done=true; gunSpark(tg.p.clone()); const h=(GUN.hits[tg.id]=(GUN.hits[tg.id]||0)+1);
         if(h>=tg.need){ GUN.hits[tg.id]=0;
           if(tg.id==='drone'){ killDrone(true); flash('GUNS KILL — drone going down',2.2); }
+          else if(tg.id==='sam'){ samDestroy(); }
           else { netEvent('hit',{ id:tg.id, by:myName, w:'gun' }); const r=NET.remotes.get(tg.id); if(r&&r.jet) wreckFall(r.jet,r.shown,r.vel||_gv2.set(0,0,0));
             flash('GUNS KILL — '+cleanName(tg.n||'target')+' going down',2.5); } }
         else flash('Hit · '+h+'/'+tg.need,0.8);
