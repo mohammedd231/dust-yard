@@ -1888,7 +1888,7 @@ addEventListener('keydown',e=>{ keys[e.code]=1;
   if(e.code==='KeyT'&&!e.repeat){ if(TGP.on) tgpLock(); else tryLock(); }
   if(e.code==='Space'&&!e.repeat){ if(TGP.on) dropJDAM(); else if(GUN.on) GUN.held=true; else fireAAM(); }
   if(e.code==='KeyB'&&!e.repeat&&MODE==='flight'&&!P.onGround){ P.sbLatch=!P.sbLatch; flash(P.sbLatch?'SPEED BRAKE OUT — press B again to stow':'Speed brake in',1.6); }
-  if(e.code==='KeyX'&&!e.repeat&&MODE==='flight'){ GUN.on=!GUN.on; GUN.held=false; flash(GUN.on?'GUN selected — hold Space to fire ('+GUN.ammo+' rounds)':'MISSILES selected — T to lock, Space to fire',2); }
+  if(e.code==='KeyX'&&!e.repeat&&MODE==='flight'){ GUN.on=!GUN.on; GUN.held=false; flash(GUN.on?'GUN selected — hold Space to fire (unlimited rounds)':'MISSILES selected — T to lock, Space to fire',2); }
   if(e.code==='KeyE'&&MODE==='ground'&&nearJet) board(nearJet);
 });
 addEventListener('keyup',e=>{ keys[e.code]=0; if(e.code==='Space') GUN.held=false; });
@@ -2875,7 +2875,7 @@ function updateCombat(dt){
   if(!locked) box.hidden=true;
   const armed=MODE==='flight'&&PLANE&&PLANE.armed&&PLANE.stores;
   wp.hidden=!(armed||(GUN.on&&MODE==='flight'));
-  if(GUN.on&&MODE==='flight'){ const t='<b>GUN</b> '+GUN.ammo+' rds · X: missiles'; if(wp.dataset.t!==t){ wp.dataset.t=t; wp.innerHTML=t; } }
+  if(GUN.on&&MODE==='flight'){ const t='<b>GUN</b> ∞ rds · X: missiles'; if(wp.dataset.t!==t){ wp.dataset.t=t; wp.innerHTML=t; } }
   else if(armed){ const n9=PLANE.stores.filter(s=>s.w==='aim9'&&s.on).length, nb=PLANE.stores.filter(s=>s.w==='jdam'&&s.on).length;
     const t='AIM-9 ×'+n9+' · JDAM ×'+nb+(locked?' · <b>LOCK</b>':' · T to lock')+' · X: gun'; if(wp.dataset.t!==t){ wp.dataset.t=t; wp.innerHTML=t; } }
   seekerTone(locked&&armed&&PLANE.stores.some(s=>s.w==='aim9'&&s.on));
@@ -3089,7 +3089,7 @@ function updateSam(dt){
 // (sent as the same 'hit' event a missile kill uses), 3 down the drone. 510 rounds, refilled on a new sortie.
 const GUN={ on:false, held:false, max:510, ammo:510, acc:0, rate:16, per:6, v:1050, bullets:[], hits:{}, snd:null, sndG:null, tex:null };
 const _gv1=new V3(), _gv2=new V3(), _gv3=new V3();
-function gunTracerMat(){ if(!GUN.mat) GUN.mat=new THREE.MeshBasicMaterial({ color:0xffd36a, transparent:true, opacity:0.95, blending:THREE.AdditiveBlending, depthWrite:false }); return GUN.mat; }
+function gunTracerMat(){ if(!GUN.mat) GUN.mat=new THREE.MeshBasicMaterial({ color:0xfff0a0, transparent:true, opacity:1, blending:THREE.AdditiveBlending, depthWrite:false }); return GUN.mat; }
 function gunSound(on){
   if(!AC) return;
   if(!GUN.snd){ const n=AC.sampleRate*1, b=AC.createBuffer(1,n,AC.sampleRate), d=b.getChannelData(0);
@@ -3116,10 +3116,13 @@ function updateGun(dt){
   if(firing){
     GUN.acc+=dt*GUN.rate;
     const f=fwd(), up=_gv3.set(0,1,0).applyQuaternion(P.quat);
-    while(GUN.acc>=1&&GUN.ammo>0){ GUN.acc-=1; GUN.ammo=Math.max(0,GUN.ammo-GUN.per);
+    while(GUN.acc>=1){ GUN.acc-=1;                                  // unlimited ammo
       const p=P.pos.clone().addScaledVector(f,9).addScaledVector(up,0.6);
       const v=P.vel.clone().addScaledVector(f,GUN.v).add(_gv1.set((Math.random()-.5)*9,(Math.random()-.5)*9,(Math.random()-.5)*9));   // ~0.5° dispersion
-      const m=new THREE.Mesh(GUN.geo||(GUN.geo=new THREE.BoxGeometry(0.16,0.16,7)), gunTracerMat()); m.frustumCulled=false; scene.add(m);
+      const m=new THREE.Mesh(GUN.geo||(GUN.geo=new THREE.BoxGeometry(0.4,0.4,16)), gunTracerMat()); m.frustumCulled=false;      // fatter, longer tracer
+      if(!GUN.glowMat) GUN.glowMat=new THREE.SpriteMaterial({ map:getGlow(), color:0xffb040, transparent:true, opacity:0.9, blending:THREE.AdditiveBlending, depthWrite:false });
+      for(const z of [-5,0,5]){ const gl=new THREE.Sprite(GUN.glowMat); gl.scale.setScalar(3.2); gl.position.z=z; m.add(gl); }                        // glow along it so it reads at range
+      scene.add(m);
       GUN.bullets.push({ p, v, prev:p.clone(), t:0, m }); }
   } else GUN.acc=0;
   const T=gunTargets();
