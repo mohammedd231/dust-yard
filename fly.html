@@ -1253,7 +1253,13 @@ function initAudio(){
   const flt=(type,f,q)=>{ const b=AC.createBiquadFilter(); b.type=type; b.frequency.value=f; b.Q.value=q; return b; };
   const gain=v=>{ const x=AC.createGain(); x.gain.value=v; return x; };
   const comp=AC.createDynamicsCompressor(); comp.threshold.value=-16; comp.ratio.value=4; comp.connect(AC.destination);
-  const master=gain(0); master.connect(comp);
+  const master=gain(0);
+  // two outputs from the engine mix: straight to the ears (chase/cockpit), or placed on the jet in 3D for the flyby
+  // camera — delayed by distance / 343 m/s (that changing delay IS the Doppler drop as it passes) and dulled by distance
+  const direct=gain(1); master.connect(direct); direct.connect(comp);
+  const fbDelay=AC.createDelay(6), fbLP=flt('lowpass',18000,0.7), fbPan=AC.createPanner(), fbG=gain(0);
+  fbPan.panningModel='HRTF'; fbPan.distanceModel='inverse'; fbPan.refDistance=90; fbPan.rolloffFactor=1.1; fbPan.maxDistance=20000;
+  master.connect(fbDelay); fbDelay.connect(fbLP); fbLP.connect(fbPan); fbPan.connect(fbG); fbG.connect(comp);
   const lay=(buf,f,g)=>{ src(buf).connect(f); f.connect(g); g.connect(master); };
   const rumF=flt('lowpass',160,0.7), rumG=gain(0); lay(B,rumF,rumG);
   const roarF=flt('bandpass',500,0.5), roarG=gain(0); lay(W,roarF,roarG);
@@ -1265,7 +1271,7 @@ function initAudio(){
   const whF=flt('peaking',2500,2), whG=gain(0); w1.connect(whG); w2.connect(whG); whG.connect(whF); whF.connect(master);
   const lfo=AC.createOscillator(); lfo.frequency.value=4.7; const lfoG=gain(7); lfo.connect(lfoG); lfoG.connect(w1.frequency); lfoG.connect(w2.frequency);
   w1.start(); w2.start(); lfo.start();
-  eng={ master, rumF, rumG, roarF, roarG, hissG, abG, crG, wiF, wiG, w1, w2, whG };
+  eng={ master, direct, fbDelay, fbLP, fbPan, fbG, rumF, rumG, roarF, roarG, hissG, abG, crG, wiF, wiG, w1, w2, whG };
   // Real F-16 engine sounds (from a recording of an actual F-16 start), replacing the old two-tone synth whine:
   //  · f16_engine_start.mp3 — the start-up (jet fuel starter whine, then the engine spooling up), played once
   //    when the canopy has closed over you;
@@ -1290,7 +1296,11 @@ function updateAudio(){
   const t=AC.currentTime, live=(MODE==='flight'||MODE==='boarding')&&engineOn;
   const rpm=live?P.rpm:0, ab=live&&P.rpm>0.85?clamp((P.thr-1)/0.2,0,1):0, spd=live?P.spd:0, cock=CAM.mode===1;
   const S=(prm,v,tc)=>prm.setTargetAtTime(v,t,tc||0.08);
-  S(eng.master.gain, live?(cock?0.6:1):0, 0.3);
+  const fb=CAM.mode===2&&MODE==='flight';
+  S(eng.master.gain, live?(cock?0.6:fb?2.6:1):0, 0.3); S(eng.direct.gain, fb?0:1, 0.15); S(eng.fbG.gain, fb?1:0, 0.15);
+  if(fb){ const d=camera.position.distanceTo(P.pos), pp=eng.fbPan;
+    if(pp.positionX){ S(pp.positionX,P.pos.x,0.03); S(pp.positionY,P.pos.y,0.03); S(pp.positionZ,P.pos.z,0.03); } else pp.setPosition(P.pos.x,P.pos.y,P.pos.z);
+    S(eng.fbDelay.delayTime, Math.min(5.5,d/343), 0.12); S(eng.fbLP.frequency, clamp(22000*Math.exp(-d/900),900,18000), 0.1); }
   S(eng.rumF.frequency, 70+rpm*240);       S(eng.rumG.gain, rpm>0.02?0.25+rpm*0.6:0);
   S(eng.roarF.frequency, 300+rpm*rpm*1100); S(eng.roarG.gain, Math.pow(rpm,2.2)*(cock?0.25:0.6));
   S(eng.hissG.gain, Math.pow(rpm,2)*(cock?0.015:0.06));
@@ -1838,7 +1848,22 @@ function updateCam(dt){
     camera.quaternion.multiply(_cq1).multiply(_cq2);
     return;
   }
-  setNear(0.3);
+  setNear(CAM.mode===2?2:0.3);
+  if(CAM.mode!==2&&camera.fov!==62){ camera.fov=62; camera.updateProjectionMatrix(); }
+  if(CAM.mode===2){
+    // flyby: a fixed camera set ~1 km ahead along your flight path, a little off to the side; it tracks and zooms on you
+    // as you scream past, and once you're well past it, it jumps ahead again
+    const v=P.vel.lengthSq()>25?_cw.copy(P.vel).normalize():_cw.copy(f), fb=CAM.fb;
+    const passed=fb&&_cv.copy(P.pos).sub(fb).dot(v)>0&&P.pos.distanceTo(fb)>700;
+    if(!fb||passed||P.pos.distanceTo(fb)>2600){
+      const side=Math.random()<.5?-1:1, lat=_cv.set(-v.z,0,v.x).normalize().multiplyScalar(side*(35+Math.random()*45));
+      const p=(CAM.fb||(CAM.fb=new V3())).copy(P.pos).addScaledVector(v,1000).add(lat); p.y+=(Math.random()-.3)*30;
+      p.y=Math.max(p.y,groundAt(p.x,p.z)+4); }
+    camera.position.copy(CAM.fb); camera.up.set(0,1,0); camera.lookAt(P.pos);
+    const d=camera.position.distanceTo(P.pos), fov=clamp(2*Math.atan(32/d)*57.3,6,62);    // keep the jet a similar size on screen
+    camera.fov+=(fov-camera.fov)*Math.min(1,dt*4); camera.updateProjectionMatrix();
+    return;
+  }
   if(CAM.mode===0){
     if(CAM.oy||CAM.op||CAM.dist!==23){
       // orbiting: same jet-locked frame, offset swung around the jet by the mouse
@@ -1880,7 +1905,8 @@ function hud(){
 const keys={};
 addEventListener('keydown',e=>{ keys[e.code]=1;
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
-  if(e.code==='KeyC'&&MODE==='flight'){ CAM.mode=(CAM.mode+1)%2; CAM.hy=CAM.hp=0; flash(CAM.mode?'Cockpit — drag the mouse to look around · V looks forward':'Chase camera — drag to orbit, wheel to zoom · V resets',2.5); }
+  if(e.code==='KeyC'&&MODE==='flight'){ CAM.mode=(CAM.mode+1)%3; CAM.hy=CAM.hp=0; CAM.fb=null;
+    flash(['Chase camera — drag to orbit, wheel to zoom · V resets','Cockpit — drag the mouse to look around · V looks forward','Flyby — a camera 1 km ahead watches you pass · C for chase'][CAM.mode],2.5); }
   if(e.code==='KeyV'&&MODE==='flight') resetLook();
   if(e.code==='KeyR'&&MODE==='flight') resetToRunway();
   if(e.code==='KeyG'&&!e.repeat) toggleGear();
