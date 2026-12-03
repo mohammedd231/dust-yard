@@ -77,6 +77,8 @@
   #bar{ width:240px; height:6px; background:rgba(255,255,255,.14); border-radius:4px; overflow:hidden; }
   #barf{ height:100%; width:0%; background:linear-gradient(90deg,#19d3ff,#2bff9a); transition:width .2s; }
   a.home{ position:fixed; left:16px; top:14px; z-index:11; pointer-events:auto; color:#cfe4ff; text-decoration:none; font-size:14px; opacity:.8; background:rgba(8,16,24,.5); padding:6px 12px; border-radius:8px; }
+#dmg{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .45s ease-out;background:radial-gradient(ellipse at center,rgba(255,40,20,0) 45%,rgba(255,30,10,.55) 100%);z-index:4}
+#dmg.on{opacity:1;transition:none}
 </style>
 </head>
 <body>
@@ -104,6 +106,7 @@
   <div id="crosshair"></div>
   <div id="gunpip" hidden></div>
   <div id="msg"></div>
+  <div id="dmg" aria-hidden="true"></div>
 </div>
 
 <div id="prompt" hidden>Climb the ladder to look in · press <b>E</b> to get in</div>
@@ -3200,7 +3203,8 @@ function updateGun(dt){
           else if(tg.id==='sam'){ samDestroy(); }
           else { netEvent('hit',{ id:tg.id, by:myName, w:'gun' }); const r=NET.remotes.get(tg.id); if(r&&r.jet) wreckFall(r.jet,r.shown,r.vel||_gv2.set(0,0,0));
             flash('GUNS KILL — '+cleanName(tg.n||'target')+' going down',2.5); } }
-        else flash('Hit · '+h+'/'+tg.need,0.8);
+        else { flash('Hit · '+h+'/'+tg.need,0.8);
+          if(tg.id!=='drone'&&tg.id!=='sam') netEvent('ghit',{ id:tg.id, h, need:tg.need, by:myName }); }      // the pilot you hit feels every round
         break; } }
     if(done){ scene.remove(b.m); GUN.bullets.splice(i,1); continue; }
     b.m.position.copy(b.p); b.m.lookAt(_gv1.copy(b.p).add(b.v));
@@ -3229,6 +3233,26 @@ function seekerTone(on){
   if(!CMB.tone){ CMB.tone=AC.createOscillator(); CMB.tone.type='triangle'; CMB.tone.frequency.value=1150; const lfo=AC.createOscillator(), lg=AC.createGain(); lfo.frequency.value=9; lg.gain.value=40; lfo.connect(lg).connect(CMB.tone.frequency); lfo.start();
     CMB.toneG=AC.createGain(); CMB.toneG.gain.value=0; CMB.tone.connect(CMB.toneG).connect(AC.destination); CMB.tone.start(); }
   CMB.toneG.gain.setTargetAtTime(on?0.05:0,AC.currentTime,0.05);
+}
+// someone's gun is hitting MY jet: shake, red edge flash, impact thuds, sparks on my airframe, and how many hits are left
+const HITFX={ shk:0 };
+function gunHitMe(p){
+  const h=Math.max(1,p.h|0), need=Math.max(h+1,p.need|0), left=need-h;
+  flash('⚠ GUNFIRE — '+cleanName(p.by)+' is hitting you · '+h+'/'+need+' · '+left+(left===1?' more hit and you’re down — BREAK!':' more hits and you’re down'),2.2);
+  HITFX.shk=Math.min(1.4,HITFX.shk+0.55+0.25*h/need);
+  const d=$('dmg'); if(d){ d.classList.add('on'); void d.offsetWidth; requestAnimationFrame(()=>d.classList.remove('on')); }
+  gunSpark(P.pos.clone().add(_cv1.set((Math.random()-.5)*6,(Math.random()-.5)*2,(Math.random()-.5)*6)));
+  if(AC){ const t=AC.currentTime;                                                  // metallic thuds, a short burst
+    for(let i=0;i<3;i++){ const n=AC.createBufferSource(), g=AC.createGain(), f=AC.createBiquadFilter(); n.buffer=HITFX.buf||(HITFX.buf=noiseBuf(false));
+      f.type='bandpass'; f.frequency.value=700+Math.random()*500; f.Q.value=1.4; const t0=t+i*0.055;
+      g.gain.setValueAtTime(0.0001,t0); g.gain.exponentialRampToValueAtTime(0.9,t0+0.006); g.gain.exponentialRampToValueAtTime(0.0001,t0+0.13);
+      n.connect(f).connect(g).connect(AC.destination); n.start(t0,Math.random()); n.stop(t0+0.15); }
+    if(left<=2) warnBeep(); }
+}
+function applyHitShake(dt){
+  if(HITFX.shk<=0.001||MODE!=='flight'||CAM.mode===2){ HITFX.shk=Math.max(0,HITFX.shk-dt*3); return; }
+  const a=HITFX.shk*(CAM.mode===1?0.06:0.35); camera.position.x+=(Math.random()-.5)*a; camera.position.y+=(Math.random()-.5)*a; camera.position.z+=(Math.random()-.5)*a;
+  camera.rotateZ((Math.random()-.5)*a*0.15); HITFX.shk=Math.max(0,HITFX.shk-dt*2.2);
 }
 function warnBeep(){ if(!AC) return; const t=AC.currentTime; for(let i=0;i<6;i++){ const o=AC.createOscillator(), g=AC.createGain(); o.frequency.value=1500; g.gain.setValueAtTime(0.0001,t+i*0.16); g.gain.exponentialRampToValueAtTime(0.12,t+i*0.16+0.01); g.gain.exponentialRampToValueAtTime(0.0001,t+i*0.16+0.1); o.connect(g).connect(AC.destination); o.start(t+i*0.16); o.stop(t+i*0.16+0.12); } }
 
@@ -3417,6 +3441,7 @@ function netInit(){
   ch.on('broadcast',{ event:'mx' },m=>{ const p=m&&m.payload; const M=p&&CMB.missiles.find(x=>x.id===p.id); if(M&&Array.isArray(p.p)){ M.pos.set(+p.p[0]||0,+p.p[1]||0,+p.p[2]||0); detonate(M,false); } });
   ch.on('broadcast',{ event:'bomb' },m=>{ const p=m&&m.payload; if(!p||!Array.isArray(p.p)||!Array.isArray(p.v)||!Array.isArray(p.t)||TGP.bombs.some(b=>b.id===p.id)) return;
     releaseBomb({ id:p.id, local:false, p:new V3(+p.p[0]||0,+p.p[1]||0,+p.p[2]||0), v:new V3(+p.v[0]||0,+p.v[1]||0,+p.v[2]||0), tgt:new V3(+p.t[0]||0,+p.t[1]||0,+p.t[2]||0) }); });
+  ch.on('broadcast',{ event:'ghit' },m=>{ const p=m&&m.payload; if(p&&p.id===NET.id&&MODE==='flight') gunHitMe(p); });
   ch.on('broadcast',{ event:'hit' },m=>{ const p=m&&m.payload; if(p&&p.id===NET.id&&MODE==='flight') crash('SHOT DOWN',p.w==='gun'?'Gunfire from '+cleanName(p.by)+' tore your jet apart.':'An AIM-9 fired by '+cleanName(p.by)+' hit your jet.'); });
   ch.on('presence',{ event:'leave' },ev=>{ if(ev&&ev.key) dropRemote(ev.key); });
   ch.on('presence',{ event:'sync' },netStatus);
@@ -3580,7 +3605,7 @@ function frame(t){
   else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
   updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateRadio(); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateGun(dt); updateSam(dt); updateCrew(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt); updateWrecks(dt); updateBigBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
-  tgpRender();
+  tgpRender(); applyHitShake(dt);
   renderer.render(scene,camera);
   tgpInset();
 }
