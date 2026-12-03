@@ -2773,7 +2773,7 @@ function spawnDrone(){
     const J=buildJet(g,JETS.rafale); J.key='rafale'; J.armed=false; warmObj(J.obj);
     if(J.canopy) setCanopy(J.canopy,J.canopy.closed);
     if(J.gear){ J.gear.t=J.gear.target=0; applyGear(J.gear); }
-    DRONE.J=J; DRONE.alive=true; DRONE.tag=nameTag('TARGET DRONE'); scene.add(DRONE.tag);
+    DRONE.J=J; DRONE.alive=true; DRONE.tag=nameTag('TARGET DRONE'); DRONE.tag.scale.set(0.075,0.019,1); scene.add(DRONE.tag);
   }).catch(()=>{});
 }
 const _drQ=new Q(), _drM=new THREE.Matrix4(), _drX=new V3(), _drY=new V3(), _drZ=new V3();
@@ -2794,8 +2794,43 @@ function updateDrone(dt){
   flameFX(J,0.9,0.95,true,false); navLightsFX(J,true,performance.now()/1000);
   DRONE.tag.position.copy(DRONE.pos); DRONE.tag.position.y+=6;
 }
-function killDrone(){
-  if(!DRONE.alive) return; DRONE.alive=false; explode(DRONE.pos.clone());
+// ---------- gun kill: the jet loses a wing to fire and spins into the ground, then blows up ----------
+// The wreck is a clone of the jet (same geometry + materials = no shader compile), the fire and smoke come from the
+// big-boom particle pools made at boot, and the impact is bigBoom() — nothing new is created on the GPU mid-flight.
+const WRECKS=[];
+const _wkQ=new Q(), _wkR=new Q(), _wkM=new THREE.Matrix4(), _wkX=new V3(), _wkY=new V3(), _wkZ=new V3(), _wkW=new V3();
+function wreckFall(J,pos,vel){
+  if(!J||!J.obj) return;
+  const obj=J.obj.clone(true); obj.visible=true; obj.position.copy(pos); scene.add(obj);
+  const bb=new THREE.Box3().setFromObject(J.obj), half=Math.max(4,Math.min(bb.max.x-bb.min.x,bb.max.z-bb.min.z)*0.45);
+  const side=Math.random()<.5?-1:1;
+  WRECKS.push({ obj, p:pos.clone(), v:vel.clone().multiplyScalar(0.85).add(_wkW.set(0,-6,0)), roll:0, rr:side*(3.2+Math.random()*1.5), yaw:0, yr:(Math.random()-.5)*1.4,
+    wing:half*0.55*side, t:0, emit:0 });
+  explode(pos.clone().addScaledVector(_wkX.set(1,0,0).applyQuaternion(J.obj.quaternion),half*0.5*side));    // the wing goes up
+}
+function updateWrecks(dt){
+  for(let i=WRECKS.length-1;i>=0;i--){ const w=WRECKS[i]; w.t+=dt;
+    w.v.y-=G0*dt*0.9; w.v.x*=1-0.08*dt; w.v.z*=1-0.08*dt; w.p.addScaledVector(w.v,dt);
+    w.roll+=w.rr*dt*Math.min(1,0.4+w.t*0.6); w.yaw+=w.yr*dt;                    // the spin builds up as it departs controlled flight
+    _wkZ.copy(w.v).normalize().negate();                                       // nose follows the falling flight path (jet-local -Z = nose)
+    _wkY.set(0,1,0); if(Math.abs(_wkZ.y)>0.98) _wkY.set(1,0,0);
+    _wkX.crossVectors(_wkY,_wkZ).normalize(); _wkY.crossVectors(_wkZ,_wkX);
+    _wkM.makeBasis(_wkX,_wkY,_wkZ); _wkQ.setFromRotationMatrix(_wkM);
+    _wkR.setFromAxisAngle(_wkW.set(0,0,1),w.roll); _wkQ.multiply(_wkR); _wkR.setFromAxisAngle(_wkW.set(0,1,0),w.yaw); _wkQ.multiply(_wkR);
+    w.obj.position.copy(w.p); w.obj.quaternion.copy(_wkQ);
+    // burning wing: fire + a thick black trail from the wing root
+    w.emit+=dt; const wp=_wkW.set(w.wing,0,0).applyQuaternion(_wkQ).add(w.p);
+    if(BB.smoke) while(w.emit>0.03){ w.emit-=0.03; const R=(a,b)=>a+Math.random()*(b-a), fl=-1e9;
+      bbSpawn(BB.fire,{ p:wp.clone().add(_wkX.set(R(-1,1),R(-1,1),R(-1,1))), v:w.v.clone().multiplyScalar(0.6), drag:2.5, life:R(.25,.5), s0:R(4,6), s1:R(7,10), c0:[1,.62,.2], c1:[.8,.2,.03], fin:0.02, fl });
+      bbSpawn(BB.smoke,{ p:wp.clone(), v:w.v.clone().multiplyScalar(0.25).add(_wkX.set(R(-2,2),R(1,3),R(-2,2))), drag:0.6, life:R(4,7), s0:R(3,5), s1:R(14,22),
+        c0:[.32,.2,.12], c1:[.07,.065,.06], ct:0.6, a:.85, fin:0.02, spin:0.5, fl }); }
+    const gy=groundAt(w.p.x,w.p.z);
+    if(w.p.y<=gy+1||w.t>40){ scene.remove(w.obj); WRECKS.splice(i,1);
+      const g=_wkW.set(w.p.x,Math.max(gy,0),w.p.z); if(gy>0.5) bigBoom(g.clone()); else { explode(g.clone(),true); explode(g.clone().add(_wkX.set(6,2,-4)),true); } } }
+}
+function killDrone(fall){
+  if(!DRONE.alive) return; DRONE.alive=false;
+  if(fall) wreckFall(DRONE.J, DRONE.pos, DRONE.vel); else explode(DRONE.pos.clone());
   DRONE.J.obj.visible=false; DRONE.tag.visible=false; DRONE.respawnAt=performance.now()+10000; CMB.lock=null;
   flash('SPLASH ONE — drone destroyed · a new one in 10 s',3);
 }
@@ -3133,8 +3168,9 @@ function updateGun(dt){
       const d=_gv1.subVectors(b.p,b.prev), w=_gv2.subVectors(tg.p,b.prev), u=clamp(w.dot(d)/Math.max(d.lengthSq(),1e-6),0,1);
       if(w.sub(d.multiplyScalar(u)).length()<tg.r){ done=true; gunSpark(tg.p.clone()); const h=(GUN.hits[tg.id]=(GUN.hits[tg.id]||0)+1);
         if(h>=tg.need){ GUN.hits[tg.id]=0;
-          if(tg.id==='drone'){ killDrone(); flash('GUNS KILL — drone down',2.2); }
-          else { netEvent('hit',{ id:tg.id, by:myName, w:'gun' }); flash('GUNS KILL — '+cleanName(tg.n||'target')+' down',2.5); } }
+          if(tg.id==='drone'){ killDrone(true); flash('GUNS KILL — drone going down',2.2); }
+          else { netEvent('hit',{ id:tg.id, by:myName, w:'gun' }); const r=NET.remotes.get(tg.id); if(r&&r.jet) wreckFall(r.jet,r.shown,r.vel||_gv2.set(0,0,0));
+            flash('GUNS KILL — '+cleanName(tg.n||'target')+' going down',2.5); } }
         else flash('Hit · '+h+'/'+tg.need,0.8);
         break; } }
     if(done){ scene.remove(b.m); GUN.bullets.splice(i,1); continue; }
@@ -3508,7 +3544,7 @@ function frame(t){
   if(MODE==='ground') nearJet=footUpdate(dt);
   else if(MODE==='flight'){ flight(dt); updateMission(dt); updateCam(dt); hud(); }
   else if(MODE==='boarding'){ syncPlane(); updateCam(dt); }
-  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateRadio(); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateGun(dt); updateSam(dt); updateCrew(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt); updateBigBoom(dt);
+  updateNet(dt); updateDrone(dt); updateAirliner(dt); updateF16Land(dt); updateTireSmoke(dt); updateRadio(); updateChutes(dt); updateVapor(dt); updateCombat(dt); updateGun(dt); updateSam(dt); updateCrew(dt); updateTGP(dt); updateWake(dt); updateGear(dt); for(const k in HJ) drawCockpit(HJ[k],false); updateSurfaces(); updateAfterburner(dt); updateLights(t/1000); updateShadow(); updateAudio(); updateAudioListener(); updateBoom(dt); updateWrecks(dt); updateBigBoom(dt);
   if(msgUntil&&performance.now()>msgUntil){ $('msg').textContent=''; msgUntil=0; }
   tgpRender();
   renderer.render(scene,camera);
