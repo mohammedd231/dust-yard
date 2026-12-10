@@ -2547,7 +2547,7 @@ function updateRadio(){
   const inJet=(MODE==='flight'||MODE==='boarding')&&engineOn;
   if(!inJet||RADIO.busy||performance.now()<RADIO.waitT) return;
   const vip=currentJet==='f16', cs=vip?'Viper one-one':'Dust one-one';
-  if(AC) ['radio_787_final_viper','radio_787_final_dust','radio_f16_cleared_land','radio_takeoff_viper','radio_takeoff_dust'].forEach(loadRadioClip);   // preload
+  if(AC) (LIGHT?['radio_takeoff_viper','radio_takeoff_dust']:['radio_787_final_viper','radio_787_final_dust','radio_f16_cleared_land','radio_takeoff_viper','radio_takeoff_dust']).forEach(loadRadioClip);   // preload (Light: only the clips it can play)
   if(RADIO.i===0){
     if(AIRLINER.phase==='approach'){ radioCall('All stations, Dust Yard Tower. Heavy Boeing 787 on final, runway 36. '+cs+', hold short of runway 36.', vip?'radio_787_final_viper':'radio_787_final_dust'); RADIO.i=1; }
     else if(AIRLINER.phase==='rollout'||AIRLINER.phase==='done') RADIO.i=1;   // missed it — skip ahead
@@ -2767,7 +2767,7 @@ function storeRollBias(J){                                         // + = heavie
 }
 function rearm(J){ if(!J) return; J.armed=ARMED&&!!JETS[J.key].arm; if(J.stores) J.stores.forEach(s=>s.on=true); J.trimAck=true; applyStores(J); }
 function storeMask(J){ if(!J||!J.armed||!J.stores) return 0; let m=0; J.stores.forEach((s,i)=>{ if(s.on) m|=1<<i; }); return m; }
-function setArmed(v){ ARMED=v; try{ localStorage.setItem('dustyard.armed',v?'1':'0'); }catch(e){} const b=$('armbtn'); if(b) b.setAttribute('aria-pressed',v?'true':'false');
+function setArmed(v){ ARMED=v; if(v) loadWeapons(); try{ localStorage.setItem('dustyard.armed',v?'1':'0'); }catch(e){} const b=$('armbtn'); if(b) b.setAttribute('aria-pressed',v?'true':'false');
   for(const k in HJ) if(HJ[k]!==PLANE||MODE==='menu'||MODE==='ground') rearm(HJ[k]); }
 { const b=$('armbtn'); if(b){ b.setAttribute('aria-pressed',ARMED?'true':'false'); b.addEventListener('click',()=>setArmed(!ARMED)); } }
 { const b=$('liverybtn'); if(b){ setLivery(LIVERY_ON); b.addEventListener('click',()=>setLivery(!LIVERY_ON)); } }
@@ -3677,7 +3677,8 @@ async function boot(){
     warmupFX();                 // compile the explosion shaders now, not during the first real crash/hit
     requestAnimationFrame(frame);
     $('load').hidden=true; $('menu').hidden=false;
-    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,2500); setTimeout(loadWeapons,1200); setTimeout(spawnDrone,3500); setTimeout(buildSam,4000); setTimeout(buildCrew,1500); setTimeout(loadLandingSounds,50); if(!LIGHT){ setTimeout(buildApproachCloud,1500); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000); }
+    setTimeout(buildTrees,30); setTimeout(buildClouds,120); setTimeout(loadChute,LIGHT?20000:2500); if(!LIGHT||ARMED) setTimeout(loadWeapons,1200);                   // Light: the 10 MB weapons file only when you arm a jet
+     setTimeout(spawnDrone,3500); setTimeout(buildSam,4000); if(!LIGHT){ setTimeout(buildCrew,1500); setTimeout(loadLandingSounds,50); setTimeout(buildApproachCloud,1500); setTimeout(spawnAirliner,2000); setTimeout(spawnF16Lander,82000); }
     netInit();
   }catch(e){ showErr(e.message||String(e)); }
 }
