@@ -4553,20 +4553,20 @@ async function arStart(){
   $('arStart').disabled = true; $('arStart').textContent = 'Starting camera…';
   initAudio();
   try{
-    AR.stream = await navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:{ ideal:'environment' }, width:{ ideal:1280 }, height:{ ideal:720 } } });
+    AR.stream = await navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:{ ideal:'environment' }, width:{ ideal:960 }, height:{ ideal:540 }, frameRate:{ ideal:30, max:30 } } });
     const v = $('arVid'); v.srcObject = AR.stream; await v.play().catch(() => {});
   }catch(e){ $('arStart').disabled = false; $('arStart').textContent = 'Allow the camera, then tap again'; return; }
   try{ const de = document.documentElement; if(de.requestFullscreen) await de.requestFullscreen({ navigationUI:'hide' }); if(screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); }catch(e){}
   $('arGate').hidden = true;
   AR.on = true; AR.code = P0.code; AR.color = P0.color; AR.baseFov = 0;
   document.documentElement.classList.add('ar');
-  renderer.setClearColor(0x000000, 0);
+  renderer.setClearColor(0x000000, 0); renderer.shadowMap.enabled = false; renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 1.25)); renderer.setSize(innerWidth, innerHeight);
   startGame(null, '', false);
   arConnect(); arLoadModel(); updateNetUI();
   banner('Camera Arena · room ' + AR.code, 'Find your friends · hide behind real things');
 }
 function arExit(){
-  if(!AR.on) return; AR.on = false; document.documentElement.classList.remove('ar'); renderer.setClearColor(0x000000, 1);
+  if(!AR.on) return; AR.on = false; document.documentElement.classList.remove('ar'); renderer.setClearColor(0x000000, 1); renderer.shadowMap.enabled = true; renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 1.75)); renderer.setSize(innerWidth, innerHeight);
   try{ if(AR.ch) AR.ch.unsubscribe(); }catch(e){} AR.ch = null; AR.live = false;
   if(AR.stream) AR.stream.getTracks().forEach(t => t.stop()); AR.stream = null;
   try{ history.replaceState(null, '', location.pathname); }catch(e){}
@@ -4612,10 +4612,14 @@ function arLoadModel(){
   s1.onerror = () => { glStatus(null); banner('Scanner failed to load', 'check your connection and reload'); };
   document.head.append(s1);
 }
+const arDc = document.createElement('canvas'), arDg = arDc.getContext('2d');
 async function arDetect(){
   const v = $('arVid'); if(!AR.model || AR.busy || v.readyState < 2) return; AR.busy = true;
-  try{ const preds = await AR.model.detect(v, 8, 0.42), old = AR.persons;
-    AR.persons = preds.filter(p => p.class === 'person').map(p => { const b = { x:p.bbox[0], y:p.bbox[1], w:p.bbox[2], h:p.bbox[3], who:null };
+  const vw = v.videoWidth || 960, vh = v.videoHeight || 540, k = 320/vw;
+  if(arDc.width !== 320){ arDc.width = 320; } arDc.height = Math.round(vh*k);
+  try{ arDg.drawImage(v, 0, 0, arDc.width, arDc.height);
+    const preds = await AR.model.detect(arDc, 6, 0.42), old = AR.persons;
+    AR.persons = preds.filter(p => p.class === 'person').map(p => { const b = { x:p.bbox[0]/k, y:p.bbox[1]/k, w:p.bbox[2]/k, h:p.bbox[3]/k, who:null };
       let best = null, bd = 1e9; for(const o of old){ const d = Math.hypot(o.x + o.w/2 - b.x - b.w/2, o.y + o.h/2 - b.y - b.h/2); if(d < bd){ bd = d; best = o; } }
       if(best && bd < b.w*0.6) b.who = best.who; return b; });
     AR.lastDet = performance.now(); }catch(e){}
@@ -4656,23 +4660,24 @@ function arTrigger(w){
 }
 // per frame: detection, identification, outlines, scoreboard, zoom
 function arTick(dt){
-  AR.detT -= dt; if(AR.detT <= 0){ AR.detT = 0.06; arDetect(); }
-  AR.idT -= dt; if(AR.idT <= 0){ AR.idT = 0.35; for(const p of AR.persons){ const c = arChest(p); if(c) p.who = c; } }
+  AR.detT -= dt; if(AR.detT <= 0){ AR.detT = 0.14; arDetect(); }
+  AR.idT -= dt; if(AR.idT <= 0){ AR.idT = 0.6; for(const p of AR.persons){ const c = arChest(p); if(c) p.who = c; } }
   arTrackT -= dt; if(arTrackT <= 0){ arTrackT = 2; arTrack(); }
   const z = arZoom(); $('arVid').style.transform = z > 1.01 ? 'scale(' + z.toFixed(3) + ')' : '';
-  const ov = $('arOv'), g = ov.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1);
+  const ov = $('arOv'), g = ov.getContext('2d'), dpr = 1;
   if(ov.width !== Math.round(innerWidth*dpr) || ov.height !== Math.round(innerHeight*dpr)){ ov.width = Math.round(innerWidth*dpr); ov.height = Math.round(innerHeight*dpr); }
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, innerWidth, innerHeight);
   if(performance.now() - AR.lastDet > 900) return;
   const on = arAt();
   for(const p of AR.persons){ const b = arBox(p), hot = on && on.p === p, id = p.who ? arByColor(p.who) : null, dead = id && AR.players.get(id) && AR.players.get(id).alive === false;
-    g.save(); g.shadowColor = dead ? 'rgba(160,160,160,.6)' : 'rgba(255,40,30,.95)'; g.shadowBlur = hot ? 26 : 16;
-    g.strokeStyle = dead ? 'rgba(170,170,170,.6)' : hot ? '#ff5a46' : 'rgba(255,45,35,.9)'; g.lineWidth = hot ? 4 : 2.5;
+    g.save();
     const x = b.x, y = b.y, w = b.w, h = b.h, hw = w*0.2, hr = Math.min(w*0.22, h*0.09);
     g.beginPath(); g.moveTo(x + w*0.5 - hw, y + hr*2.1); g.quadraticCurveTo(x + w*0.5 - hw, y, x + w*0.5, y); g.quadraticCurveTo(x + w*0.5 + hw, y, x + w*0.5 + hw, y + hr*2.1);
     g.lineTo(x + w*0.94, y + h*0.2); g.quadraticCurveTo(x + w, y + h*0.22, x + w, y + h*0.3); g.lineTo(x + w*0.9, y + h); g.lineTo(x + w*0.1, y + h);
     g.lineTo(x, y + h*0.3); g.quadraticCurveTo(x, y + h*0.22, x + w*0.06, y + h*0.2); g.closePath();
-    g.stroke(); g.globalAlpha = hot ? 0.14 : 0.07; g.fillStyle = '#ff2a1a'; g.fill(); g.restore(); }
+    g.strokeStyle = dead ? 'rgba(170,170,170,.25)' : 'rgba(255,40,30,.28)'; g.lineWidth = hot ? 14 : 10; g.stroke();     // soft glow
+    g.strokeStyle = dead ? 'rgba(170,170,170,.7)' : hot ? '#ff5a46' : 'rgba(255,45,35,.95)'; g.lineWidth = hot ? 3.5 : 2.2; g.stroke();
+    g.globalAlpha = hot ? 0.14 : 0.07; g.fillStyle = '#ff2a1a'; g.fill(); g.restore(); }
 }
 function arScoreLine(sl){
   for(const [id, p] of [...AR.players].sort((a, b) => b[1].k - a[1].k)){ const e = document.createElement('span'); if(id === myId) e.className = 'me';
@@ -4773,7 +4778,7 @@ function update(dt, t){
   }
   if(P.alive && P.weapon === 2 && P.mag === 0 && P.reserve > 0 && P.reload <= 0 && !firing) startReload();
   sniperTick(dt, t);
-  updateProjectiles(dt, t); tickRemoteProj(dt); tickEggSplat(dt); shopTick();
+  if(!AR.on){ updateProjectiles(dt, t); tickRemoteProj(dt); tickEggSplat(dt); shopTick(); }
   if(PROJ.length) netDirty = true;
   // Regen
   if(P.alive && t - P.lastDmg > 5 && P.hp < 100) P.hp = Math.min(100, P.hp + 12*dt);
@@ -4890,7 +4895,7 @@ function update(dt, t){
 
   // Sky follows camera; shadow box follows player
   sky.position.copy(camera.position);
-  natureTick(dt, t);
+  if(!AR.on) natureTick(dt, t);                                    // Camera Arena: no birds, sea, clouds to animate
   sun.position.set(P.pos.x + 38, 70, P.pos.z + 22); sun.target.position.set(P.pos.x, 0, P.pos.z);
 
   sendPresence(t);
