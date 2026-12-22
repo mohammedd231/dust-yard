@@ -175,7 +175,7 @@ let model = null, persons = [], detBusy = false, lastDet = 0;
 let stream = null, running = false;
 
 // ---------------- lobby ----------------
-try{ $('nm').value = localStorage.getItem('dustyard.name') || ''; }catch(e){}
+try{ const v = localStorage.getItem('dustyard.name'); $('nm').value = v ? JSON.parse(v) : ''; }catch(e){}
 const qcode = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 if(qcode) $('code').value = qcode;
 let pick = (()=>{ try{ return localStorage.getItem('dustyard.arenaColor') || 'red'; }catch(e){ return 'red'; } })();
@@ -192,19 +192,9 @@ async function join(){
   const name = $('nm').value.trim().slice(0, 14) || 'Player';
   let code = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   if(!code) code = Array.from(crypto.getRandomValues(new Uint8Array(4)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
-  S.name = name; S.color = pick; S.code = code;
-  try{ localStorage.setItem('dustyard.name', name); localStorage.setItem('dustyard.arenaColor', pick); }catch(e){}
-  $('lobErr').textContent = ''; $('go').textContent = 'Starting camera…'; $('go').disabled = true;
-  initAudio();
-  try{ await startCamera(); }
-  catch(e){ $('go').disabled = false; $('go').textContent = 'Join / create room'; $('lobErr').textContent = 'Camera blocked — allow camera access for this site and try again.'; return; }
-  $('lobby').classList.add('hidden'); $('hud').classList.remove('hidden'); document.body.classList.add('playing');
-  try{ const de = document.documentElement; if(de.requestFullscreen) await de.requestFullscreen({ navigationUI:'hide' }); if(screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); }catch(e){}   // iPhone ignores these; the rotate prompt covers it
-  $('roomCode').textContent = code;
-  history.replaceState(null, '', '?room=' + code);
-  connect(); loadModel(); running = true; requestAnimationFrame(loop);
-  setWeapon('ak'); hud(); setTimeout(() => $('tip').style.opacity = 0, 9000);
-  msg('Room ' + code, 'Friends join with this code');
+  // hand over to the real game: same arms, guns, sounds and HUD, with the camera as the map
+  try{ localStorage.setItem('dustyard.name', JSON.stringify(name)); localStorage.setItem('dustyard.arenaColor', pick); }catch(e){}
+  location.href = 'index.html?arena=' + encodeURIComponent(code) + '&c=' + encodeURIComponent(pick);
 }
 async function startCamera(){
   stream = await navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:{ ideal:'environment' }, width:{ ideal:1280 }, height:{ ideal:720 } } });

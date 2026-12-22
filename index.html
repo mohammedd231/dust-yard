@@ -31,6 +31,25 @@
 html,body{height:100%;overflow:hidden;margin:0}
 body{background:var(--bg);color:var(--fg);font-family:var(--mono);font-size:13px;user-select:none;-webkit-user-select:none}
 #stage{position:fixed;inset:0}
+#arVid,#arOv,#arRot{display:none}
+#gload{position:fixed;left:50%;top:max(14px,env(safe-area-inset-top));transform:translateX(-50%);z-index:70;width:min(420px,calc(100vw - 28px));background:rgba(10,12,16,.82);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px 14px;color:#eee;font:600 13px/1.4 ui-monospace,Menlo,Consolas,monospace;transition:opacity .5s,transform .5s;pointer-events:none}
+#gload.done{opacity:0;transform:translate(-50%,-12px)}
+#gload .glT{letter-spacing:.06em}
+#gload .glBar{height:6px;border-radius:3px;background:rgba(255,255,255,.12);overflow:hidden;margin:7px 0 5px}
+#gload .glBar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffb347,#ffd27a);transition:width .25s}
+#gload.indet .glBar i{width:35%!important;animation:glIn 1.1s ease-in-out infinite}
+@keyframes glIn{0%{transform:translateX(-100%)}100%{transform:translateX(290%)}}
+#gload .glS{font-size:11px;color:#9aa3ad;font-weight:500}
+html.ar #arVid{display:block;position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000;transform-origin:50% 50%}
+html.ar #arOv{display:block;position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+html.ar .tc .stick{display:none}
+html.ar #mini,html.ar #minimap{display:none}
+@media (orientation:portrait){ html.ar #arRot{display:grid;position:fixed;inset:0;z-index:50;place-items:center;text-align:center;background:#0b0d10;color:#eee;padding:24px} html.ar #arRot b{display:block;font-size:20px;margin-bottom:8px} html.ar #arRot small{color:#9aa3ad} }
+#arGate{position:fixed;inset:0;z-index:60;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse at 50% 30%,#1b2029,#0b0d10 70%);color:#eee;padding:24px}
+#arGate[hidden]{display:none}
+#arGate .arT{font-size:24px;font-weight:800;letter-spacing:.06em;margin-bottom:6px}#arGate .arT b{color:#ffb347}
+#arGate p{margin:6px 0 18px;color:#9aa3ad}#arGate .arN{display:block;font-size:12px;color:#9aa3ad;margin-top:14px}
+#arGate button{min-width:240px;min-height:52px}
 #stage canvas{display:block;width:100%;height:100%;cursor:crosshair}
 .lbl{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 
@@ -192,7 +211,12 @@ html.touch .slots,html.touch .wslots{display:none}
 </head>
 <body>
 
+<div id="gload" aria-live="polite"><div class="glT" id="glT">Loading game files…</div><div class="glBar"><i id="glI"></i></div><div class="glS" id="glS">starting download</div></div>
+<video id="arVid" playsinline muted autoplay></video>
+<canvas id="arOv"></canvas>
 <div id="stage"></div>
+<div id="arRot"><div><b>Turn your phone sideways</b><small>Camera Arena is played in landscape, holding the phone like a gun</small></div></div>
+<div id="arGate" hidden><div><div class="arT">DUST YARD · <b>CAMERA ARENA</b></div><p id="arGateSub">Room</p><button id="arStart" class="btn primary" type="button">Tap to start</button><p class="arN">Hold your phone sideways · nothing from your camera leaves your phone</p><a href="index.html" class="arN">Back to Dust Yard</a></div></div>
 
 <div id="hud" hidden>
   <canvas id="drops"></canvas>
@@ -243,7 +267,7 @@ html.touch .slots,html.touch .wslots{display:none}
       <p class="status" id="menuStatus">Connecting to the match server…</p>
       <button id="soloBtn" class="btn ghost" type="button" hidden>Practise against bots</button>
       <button id="zombieBtn" class="btn zombie" type="button">Night Zombies · horror survival</button>
-      <a id="arenaBtn" class="btn ghost" href="arena.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">Camera Arena · real-life laser tag (phone)</a>
+      <a id="arenaBtn" class="btn ghost" href="arena.html" style="display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none">Camera Arena · real-life laser tag (phone)</a>
       <a class="btn f1" href="race">F1 Race · Shanghai</a>
       <a class="btn f1 drift" href="drift">Drift · Cougar Circuit</a>
       <a class="btn f1 fly" href="fly">Flight · Aegean Coast</a>
@@ -306,7 +330,8 @@ const store = {
 const cleanName = s => (String(s||'').replace(/[^\p{L}\p{N} _.\-]/gu,'').trim().slice(0,16)) || 'Player';
 
 /* ---------------- Renderer & scenes ---------------- */
-const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true, powerPreference:'high-performance'});
+renderer.setClearColor(0x000000, 1);   // opaque normally; Camera Arena clears to transparent so the phone camera shows through
 renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 1.75));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1942,6 +1967,7 @@ function fire(t){
   const base = new V3(0,0,-1).applyQuaternion(camera.quaternion);
   const dir = coneDir(base, currentSpread());
   const origin = camera.position.clone();
+  if(AR.on) arTrigger('ak');
   const w = rayWorld(origin, dir, 300);
   let best = null;
   for(const r of remotes.values()){
@@ -2007,6 +2033,7 @@ function startMelee(t){
 }
 function meleeHit(t){
   P.meleeHitDone = true;
+  if(AR.on){ arTrigger('kn'); return; }
   const eye = camera.position.clone(), fwd = new V3(0,0,-1).applyQuaternion(camera.quaternion);
   const cands = [];
   for(const r of remotes.values()) if(r.alive) cands.push({pos:r.cur, crouch:r.crouch, yaw:r.yaw, remote:r});
@@ -2123,6 +2150,7 @@ function sniperFire(t){
   const base = new V3(0,0,-1).applyQuaternion(camera.quaternion);
   const dir = coneDir(base, spread);
   const origin = camera.position.clone();
+  if(AR.on) arTrigger('sn');
   const w = rayWorld(origin, dir, 400);
   let best = null;
   for(const r of remotes.values()){
@@ -2291,7 +2319,7 @@ function feedNote(text){
 function updateNetUI(){
   const n = remotes.size, el = $('net'), tx = $('netText');
   el.className = 'net';
-  if(!matchId){ el.classList.add('solo'); tx.textContent = ZM.on ? 'Night Zombies · solo' : 'Solo practice · bots'; }
+  if(!matchId){ el.classList.add('solo'); tx.textContent = AR.on ? 'Camera Arena · room ' + AR.code + ' · ' + AR.players.size + ' in' : ZM.on ? 'Night Zombies · solo' : 'Solo practice · bots'; }
   else if(roomState === 'connecting'){ tx.textContent = 'Joining ' + matchName + '…'; }
   else if(roomState === 'offline'){ el.classList.add('solo'); tx.textContent = 'Connection lost · reconnecting'; }
   else if(n === 0){ el.classList.add('live'); tx.textContent = 'Waiting for players · bots on'; }
@@ -2357,6 +2385,7 @@ function updateHUD(dt, t){
   const rows = scoreRows();
   const leader = rows[0];
   const sl = $('scoreLine'); sl.textContent = '';
+  if(AR.on){ arScoreLine(sl); return; }
   if(ZM.on){ for(const [a,b] of [['WAVE', ZM.wave || '—'], ZM.inWave ? ['LEFT', ZM.toSpawn + ZM.alive] : ['NEXT WAVE', Math.max(0, Math.ceil(ZM.breakT)) + 's'], ['KILLS', ZM.kills]]){ const e = document.createElement('span'); if(a==='WAVE') e.className='me'; e.innerHTML = '<small>' + a + '</small>'; e.append(String(b)); sl.append(e); } return; }
   const me = document.createElement('span'); me.className='me'; me.innerHTML = '<small>YOU</small>'; me.append(P.k + ' · ' + P.d);
   sl.append(me);
@@ -2457,7 +2486,7 @@ function backToMenu(){
   if(P.boat) exitBoat(true);
   if(P.heli) exitHeli(true);
   if(P.jet) exitJet(true);
-  deployed = false; P.alive = false; setBots(false); zombieExit();
+  deployed = false; P.alive = false; setBots(false); zombieExit(); arExit();
   $('hud').hidden = true; $('board').hidden = true;
   try{ if(document.pointerLockElement) document.exitPointerLock(); }catch(e){}
   paused = true; showView('home');
@@ -2603,6 +2632,28 @@ function setAvatarWeapon(av, wp){
   av.boxGun.visible = !k && !av.rifle;
   if(av.knife) av.knife.visible = k;
 }
+// ---- loading bar: tracks the real bytes of every file three.js downloads ----
+const GL = { files:{}, hideT:0, extra:null };
+function glUpdate(){
+  const el = $('gload'); if(!el) return; let l = 0, tot = 0, n = 0, d = 0, unknown = false;
+  for(const k in GL.files){ const f = GL.files[k]; n++; if(f.d) d++; l += f.l; if(f.t) tot += f.t; else { tot += f.l; if(!f.d) unknown = true; } }
+  if(GL.extra){ el.classList.remove('done'); el.classList.add('indet'); $('glT').textContent = GL.extra.t; $('glS').textContent = GL.extra.s; return; }
+  el.classList.toggle('indet', unknown && tot === 0);
+  const pct = tot ? Math.min(100, l/tot*100) : (n ? d/n*100 : 0), mb = x => (x/1048576).toFixed(1);
+  $('glI').style.width = pct.toFixed(1) + '%';
+  $('glT').textContent = d < n ? 'Loading game files… ' + Math.floor(pct) + '%' : 'Game ready';
+  $('glS').textContent = mb(l) + ' of ' + mb(tot) + ' MB · ' + d + ' of ' + n + ' files' + (d < n ? ' — you can already play while the rest arrives' : '');
+  clearTimeout(GL.hideT);
+  if(d >= n && n) GL.hideT = setTimeout(() => el.classList.add('done'), 900); else el.classList.remove('done');
+}
+function glStatus(t, s){ GL.extra = t ? { t, s } : null; if(!t){ $('gload').classList.remove('indet'); } glUpdate(); if(!t){ clearTimeout(GL.hideT); GL.hideT = setTimeout(() => $('gload').classList.add('done'), 900); } }
+{ const FL = THREE.FileLoader.prototype.load;
+  THREE.FileLoader.prototype.load = function(url, onLoad, onProgress, onError){
+    const f = GL.files[url] || (GL.files[url] = { l:0, t:0, d:false }); glUpdate();
+    return FL.call(this, url,
+      r => { f.d = true; if(f.t) f.l = f.t; glUpdate(); if(onLoad) onLoad(r); },
+      e => { if(e && e.lengthComputable) f.t = e.total; if(e) f.l = e.loaded; glUpdate(); if(onProgress) onProgress(e); },
+      e => { f.d = true; glUpdate(); if(onError) onError(e); }); }; }
 function loadModels(){
   if(!THREE.GLTFLoader) return;
   const loader = new THREE.GLTFLoader();
@@ -4475,9 +4526,153 @@ function zAmbience(on){
     setTimeout(() => { try{ W.n.stop(); W.lfo.stop(); W.drone.stop(); }catch(e){} }, 1500); ZM.wind = null; }
 }
 
+// ======== Camera Arena ========
+
+/* ---------------- CAMERA ARENA: the real game, with your room as the map ----------------
+   Opened from arena.html as index.html?arena=CODE&c=COLOUR. Same arms, AK, sniper, knife, animations, sounds and HUD;
+   the 3D compound isn't drawn — the phone's camera is, behind the weapon. People on camera are found on the phone
+   (TensorFlow.js COCO-SSD), outlined in red, and the colour on their chest says which player you hit. */
+const AR = { on:false, code:'', color:'red', ch:null, live:false, players:new Map(), model:null, persons:[], busy:false, lastDet:0, detT:0, idT:0, stream:null, baseFov:0 };
+const AR_COL = { red:0, blue:220, green:135, yellow:52, purple:280 };
+const AR_HEX = { red:'#e8312a', blue:'#2d6cf0', green:'#22b35a', yellow:'#f2c618', purple:'#8e44d8' };
+const AR_PARAM = (() => { const q = new URLSearchParams(location.search); const code = (q.get('arena') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  return code ? { code, color:AR_COL[q.get('c')] !== undefined ? q.get('c') : 'red' } : null; })();
+async function arStart(){
+  const P0 = AR_PARAM; if(!P0) return;
+  $('arStart').disabled = true; $('arStart').textContent = 'Starting camera…';
+  initAudio();
+  try{
+    AR.stream = await navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:{ ideal:'environment' }, width:{ ideal:1280 }, height:{ ideal:720 } } });
+    const v = $('arVid'); v.srcObject = AR.stream; await v.play().catch(() => {});
+  }catch(e){ $('arStart').disabled = false; $('arStart').textContent = 'Allow the camera, then tap again'; return; }
+  try{ const de = document.documentElement; if(de.requestFullscreen) await de.requestFullscreen({ navigationUI:'hide' }); if(screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); }catch(e){}
+  $('arGate').hidden = true;
+  AR.on = true; AR.code = P0.code; AR.color = P0.color; AR.baseFov = 0;
+  document.documentElement.classList.add('ar');
+  renderer.setClearColor(0x000000, 0);
+  startGame(null, '', false);
+  arConnect(); arLoadModel(); updateNetUI();
+  banner('Camera Arena · room ' + AR.code, 'Find your friends · hide behind real things');
+}
+function arExit(){
+  if(!AR.on) return; AR.on = false; document.documentElement.classList.remove('ar'); renderer.setClearColor(0x000000, 1);
+  try{ if(AR.ch) AR.ch.unsubscribe(); }catch(e){} AR.ch = null; AR.live = false;
+  if(AR.stream) AR.stream.getTracks().forEach(t => t.stop()); AR.stream = null;
+  try{ history.replaceState(null, '', location.pathname); }catch(e){}
+}
+// ---- network: its own room channel, so Camera Arena players never mix with the 3D matches ----
+const arMe = () => ({ n:myName, c:AR.color, alive:!!P.alive, k:P.k|0, d:P.d|0 });
+function arConnect(){
+  AR.players.clear(); AR.players.set(myId, arMe());
+  if(!sb) return;
+  const ch = sb.channel('dustyard-arena-' + AR.code, { config:{ broadcast:{ self:false }, presence:{ key:myId } } }); AR.ch = ch;
+  ch.on('presence', { event:'sync' }, () => {
+    const st = ch.presenceState(); AR.players.clear(); AR.players.set(myId, arMe());
+    for(const id in st){ const m = st[id] && st[id][st[id].length - 1]; if(m && id !== myId) AR.players.set(id, { n:cleanName(String(m.n || 'Player')), c:AR_COL[m.c] !== undefined ? m.c : 'red', alive:m.alive !== false, k:m.k|0, d:m.d|0 }); }
+    updateNetUI();
+    if([...AR.players].some(([id, p]) => id !== myId && p.c === AR.color)) banner('Someone else is ' + AR.color, 'pick different colours so the game can tell you apart');
+  });
+  ch.on('broadcast', { event:'hit' }, m => { const p = m && m.payload; if(!p || p.to !== myId || !P.alive) return;
+    const dmg = clamp(Number(p.dmg) || 0, 0, 160), wcode = p.w === 'sn' ? 2 : p.w === 'kn' ? 1 : 0, by = arName(p.from);
+    const src = { kind:'arena', name:by, pos:P.pos.clone().add(new V3(-Math.sin(P.yaw)*4, 0, -Math.cos(P.yaw)*4)) };
+    applyDamage(dmg, src, !!p.hs, wcode);
+    if(navigator.vibrate) try{ navigator.vibrate(P.alive ? 70 : [120, 60, 220]); }catch(e){}
+    if(!P.alive){ arSend('kill', { killer:p.from, victim:myId, w:p.w, hs:!!p.hs }); arTrack(); }
+    else banner((p.hs ? 'HEADSHOT from ' : 'Hit by ') + by, Math.max(0, Math.round(P.hp)) + ' health left' + (P.hp <= 40 ? ' — take cover!' : ''));
+  });
+  ch.on('broadcast', { event:'kill' }, m => { const p = m && m.payload; if(!p) return;
+    const wn = p.w === 'sn' ? SNIPER_NAME : p.w === 'kn' ? 'Knife' : RIFLE_NAME;
+    if(p.killer === myId){ P.k++; hitmarker(true, !!p.hs); banner('Tagged ' + arName(p.victim), p.hs ? 'headshot' : 'eliminated'); arTrack(); }
+    if(p.victim !== myId) feed(arName(p.killer), arName(p.victim), !!p.hs, p.killer === myId, wn); });
+  ch.subscribe(st => { AR.live = st === 'SUBSCRIBED'; if(AR.live) arTrack(); updateNetUI(); });
+}
+function arName(id){ const p = AR.players.get(id); return p ? p.n : 'someone'; }
+function arSend(ev, payload){ if(AR.ch && AR.live){ try{ AR.ch.send({ type:'broadcast', event:ev, payload }); }catch(e){} } }
+let arTrackT = 0;
+function arTrack(){ AR.players.set(myId, arMe()); if(AR.ch && AR.live){ try{ const p = AR.ch.track(arMe()); if(p && p.catch) p.catch(() => {}); }catch(e){} } }
+// ---- person detection (on the phone; nothing uploaded) ----
+function arLoadModel(){
+  if(window.cocoSsd){ window.cocoSsd.load({ base:'lite_mobilenet_v2' }).then(m => { AR.model = m; }).catch(() => {}); return; }
+  glStatus('Downloading the target scanner…', 'about 5 MB the first time, then it\u2019s cached on your phone');
+  const s1 = document.createElement('script'); s1.src = 'https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js';
+  s1.onload = () => { const s2 = document.createElement('script'); s2.src = 'https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js';
+    s2.onload = () => window.cocoSsd.load({ base:'lite_mobilenet_v2' }).then(m => { AR.model = m; glStatus(null); banner('Target scanner online', 'enemies show up outlined in red'); }).catch(() => { glStatus(null); banner('Scanner failed to load', 'check your connection and reload'); });
+    document.head.append(s2); };
+  s1.onerror = () => { glStatus(null); banner('Scanner failed to load', 'check your connection and reload'); };
+  document.head.append(s1);
+}
+async function arDetect(){
+  const v = $('arVid'); if(!AR.model || AR.busy || v.readyState < 2) return; AR.busy = true;
+  try{ const preds = await AR.model.detect(v, 8, 0.42), old = AR.persons;
+    AR.persons = preds.filter(p => p.class === 'person').map(p => { const b = { x:p.bbox[0], y:p.bbox[1], w:p.bbox[2], h:p.bbox[3], who:null };
+      let best = null, bd = 1e9; for(const o of old){ const d = Math.hypot(o.x + o.w/2 - b.x - b.w/2, o.y + o.h/2 - b.y - b.h/2); if(d < bd){ bd = d; best = o; } }
+      if(best && bd < b.w*0.6) b.who = best.who; return b; });
+    AR.lastDet = performance.now(); }catch(e){}
+  AR.busy = false;
+}
+const arZoom = () => { if(!AR.baseFov) AR.baseFov = camera.fov; return clamp(Math.tan(AR.baseFov*Math.PI/360)/Math.tan(camera.fov*Math.PI/360), 1, 8); };   // aiming / the scope zoom the camera picture too
+function arBox(p){ const v = $('arVid'), vw = v.videoWidth || 1280, vh = v.videoHeight || 720, W = innerWidth, H = innerHeight, z = arZoom(), k = Math.max(W/vw, H/vh)*z;
+  return { x:W/2 + (p.x - vw/2)*k, y:H/2 + (p.y - vh/2)*k, w:p.w*k, h:p.h*k }; }
+const arSc = document.createElement('canvas'); arSc.width = arSc.height = 48; const arSg = arSc.getContext('2d', { willReadFrequently:true });
+function arChest(p){
+  const v = $('arVid'), x = p.x + p.w*0.28, y = p.y + p.h*0.24, w = p.w*0.44, h = p.h*0.28; if(w < 4 || h < 4) return null;
+  try{ arSg.drawImage(v, x, y, w, h, 0, 0, 48, 48); }catch(e){ return null; }
+  const d = arSg.getImageData(0, 0, 48, 48).data, votes = {};
+  for(let i = 0; i < d.length; i += 4){ const r = d[i]/255, g = d[i+1]/255, b = d[i+2]/255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), c = mx - mn;
+    if(!mx || c/mx < 0.38 || mx < 0.2) continue;
+    let hue = mx === r ? 60*(((g - b)/c) % 6) : mx === g ? 60*((b - r)/c + 2) : 60*((r - g)/c + 4); if(hue < 0) hue += 360;
+    let best = null, bd = 34; for(const k in AR_COL){ const dh = Math.min(Math.abs(hue - AR_COL[k]), 360 - Math.abs(hue - AR_COL[k])); if(dh < bd){ bd = dh; best = k; } }
+    if(best) votes[best] = (votes[best] || 0) + 1; }
+  let top = null, tv = 0; for(const k in votes) if(votes[k] > tv){ tv = votes[k]; top = k; }
+  return top && tv > 48*48*0.12 ? top : null;
+}
+const arByColor = c => { for(const [id, p] of AR.players) if(id !== myId && p.c === c) return id; return null; };
+function arAt(){ if(performance.now() - AR.lastDet > 900) return null; const cx = innerWidth/2, cy = innerHeight/2; let best = null;
+  for(const p of AR.persons){ const b = arBox(p); if(cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h && (!best || b.w*b.h > best.b.w*best.b.h)) best = { p, b }; }
+  return best; }
+// called from fire() / sniperFire() / meleeHit(): the same damage the 3D game deals
+function arTrigger(w){
+  const hit = arAt(); if(!hit) return;
+  if(w === 'kn' && hit.b.h < innerHeight*0.62) return;                        // knife: they have to be right in front of you
+  const rel = (innerHeight/2 - hit.b.y)/hit.b.h, part = rel < 0.17 ? 'head' : rel > 0.62 ? 'legs' : 'body', hs = part === 'head';
+  const dmg = w === 'sn' ? (hs ? 150 : part === 'legs' ? 70 : 105) : w === 'kn' ? 55 : (hs ? 110 : part === 'legs' ? 25 : 34);
+  const c = arChest(hit.p); if(c) hit.p.who = c;
+  const others = [...AR.players.keys()].filter(k => k !== myId);
+  let id = hit.p.who ? arByColor(hit.p.who) : null; if(!id && others.length === 1) id = others[0];
+  if(id){ const tp = AR.players.get(id); if(tp && tp.alive !== false){ arSend('hit', { to:id, from:myId, dmg, hs, w }); hitmarker(false, hs); } }
+  else if(!others.length) hitmarker(false, hs);                                 // alone: practise on anyone
+  else banner('Hit — couldn\u2019t see their colour', 'aim for the chest');
+}
+// per frame: detection, identification, outlines, scoreboard, zoom
+function arTick(dt){
+  AR.detT -= dt; if(AR.detT <= 0){ AR.detT = 0.06; arDetect(); }
+  AR.idT -= dt; if(AR.idT <= 0){ AR.idT = 0.35; for(const p of AR.persons){ const c = arChest(p); if(c) p.who = c; } }
+  arTrackT -= dt; if(arTrackT <= 0){ arTrackT = 2; arTrack(); }
+  const z = arZoom(); $('arVid').style.transform = z > 1.01 ? 'scale(' + z.toFixed(3) + ')' : '';
+  const ov = $('arOv'), g = ov.getContext('2d'), dpr = Math.min(2, devicePixelRatio || 1);
+  if(ov.width !== Math.round(innerWidth*dpr) || ov.height !== Math.round(innerHeight*dpr)){ ov.width = Math.round(innerWidth*dpr); ov.height = Math.round(innerHeight*dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, innerWidth, innerHeight);
+  if(performance.now() - AR.lastDet > 900) return;
+  const on = arAt();
+  for(const p of AR.persons){ const b = arBox(p), hot = on && on.p === p, id = p.who ? arByColor(p.who) : null, dead = id && AR.players.get(id) && AR.players.get(id).alive === false;
+    g.save(); g.shadowColor = dead ? 'rgba(160,160,160,.6)' : 'rgba(255,40,30,.95)'; g.shadowBlur = hot ? 26 : 16;
+    g.strokeStyle = dead ? 'rgba(170,170,170,.6)' : hot ? '#ff5a46' : 'rgba(255,45,35,.9)'; g.lineWidth = hot ? 4 : 2.5;
+    const x = b.x, y = b.y, w = b.w, h = b.h, hw = w*0.2, hr = Math.min(w*0.22, h*0.09);
+    g.beginPath(); g.moveTo(x + w*0.5 - hw, y + hr*2.1); g.quadraticCurveTo(x + w*0.5 - hw, y, x + w*0.5, y); g.quadraticCurveTo(x + w*0.5 + hw, y, x + w*0.5 + hw, y + hr*2.1);
+    g.lineTo(x + w*0.94, y + h*0.2); g.quadraticCurveTo(x + w, y + h*0.22, x + w, y + h*0.3); g.lineTo(x + w*0.9, y + h); g.lineTo(x + w*0.1, y + h);
+    g.lineTo(x, y + h*0.3); g.quadraticCurveTo(x, y + h*0.22, x + w*0.06, y + h*0.2); g.closePath();
+    g.stroke(); g.globalAlpha = hot ? 0.14 : 0.07; g.fillStyle = '#ff2a1a'; g.fill(); g.restore(); }
+}
+function arScoreLine(sl){
+  for(const [id, p] of [...AR.players].sort((a, b) => b[1].k - a[1].k)){ const e = document.createElement('span'); if(id === myId) e.className = 'me';
+    const dot = document.createElement('i'); dot.style.cssText = 'display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:' + (AR_HEX[p.c] || '#fff');
+    e.innerHTML = '<small></small>'; e.firstChild.append(dot, document.createTextNode(p.n)); e.append(String(p.k) + '/' + String(p.d)); sl.append(e); }
+}
+
 function update(dt, t){
   // Bots only when nobody else is around
-  setBots(deployed && remotes.size === 0 && !ZM.on);
+  setBots(deployed && remotes.size === 0 && !ZM.on && !AR.on);
+  if(AR.on && deployed) arTick(dt);
 
   // Look
   const s = 0.0022 * sens * (1 - P.ads*0.45) * (P.weapon === 3 && P.ads > 0.9 ? 0.3 : 1);
@@ -4840,12 +5035,13 @@ function frame(){
     updateRemotes(dt);
   }
   renderer.clear();
-  renderer.render(scene, camera);
+  if(!AR.on) renderer.render(scene, camera);                 // Camera Arena: the phone camera is the world
   if(deployed && P.alive){ renderer.clearDepth(); renderer.render(wScene, wCam); }
 }
 loadModels();
 initLobby();
 showView('home');
+if(AR_PARAM){ $('arGateSub').textContent = 'Room ' + AR_PARAM.code + ' · team ' + AR_PARAM.color; $('arGate').hidden = false; $('arStart').addEventListener('click', arStart); }
 updateNetUI();
 requestAnimationFrame(frame);
 })();
