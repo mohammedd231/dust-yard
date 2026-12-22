@@ -332,6 +332,8 @@ const now = () => performance.now()/1000;
 const r2 = v => Math.round(v*100)/100;
 const r3 = v => Math.round(v*1000)/1000;
 const wrapA = a => { while(a>Math.PI) a-=2*Math.PI; while(a<-Math.PI) a+=2*Math.PI; return a; };
+// Camera Arena (index.html?arena=CODE): the 3D map is never drawn, so don't build or paint it either
+const AR_MODE = /[?&]arena=/.test(location.search);
 const store = {
   get(k,d){ try{ const v=localStorage.getItem('dustyard.'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
   set(k,v){ try{ localStorage.setItem('dustyard.'+k, JSON.stringify(v)); }catch(e){} }
@@ -429,8 +431,8 @@ const flashLight = new THREE.PointLight(0xffb060, 0, 9); scene.add(flashLight);
 /* ---------------- Procedural textures ---------------- */
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 function canvasTex(size, draw){
-  const c = document.createElement('canvas'); c.width = c.height = size;
-  const g = c.getContext('2d'); draw(g, size);
+  const c = document.createElement('canvas'); c.width = c.height = AR_MODE ? 4 : size;
+  const g = c.getContext('2d'); if(!AR_MODE) draw(g, size);          // Camera Arena: skip painting map textures
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.encoding = THREE.sRGBEncoding; t.anisotropy = maxAniso;
   return t;
@@ -786,7 +788,7 @@ function landClamp(p, swimmer){
   const onJetty = Math.abs(p.z - JETTY.z) < JETTY.w/2 - 0.05 && p.y > 0.05;
   p.x = clamp(p.x, -lim, onJetty ? JETTY.x1 - PW : shoreX(p.z) + 2.6);
 }
-{
+if(!AR_MODE){                                                      // beach, sea bed, island, jetty: not in Camera Arena
   const sandMat = new THREE.MeshStandardMaterial({map:TEX.sand.clone(), roughness:1});
   sandMat.map.needsUpdate = true; sandMat.map.repeat.set(4, 30);
   // Beach: one mesh following beachH, darker where the sand is wet
@@ -5051,7 +5053,7 @@ function frame(){
     updateRemotes(dt);
   }
   renderer.clear();
-  if(!AR.on) renderer.render(scene, camera);                 // Camera Arena: the phone camera is the world
+  if(!AR.on && !AR_MODE) renderer.render(scene, camera);           // Camera Arena: never draw the map, not even behind the start screen                 // Camera Arena: the phone camera is the world
   if(deployed && P.alive){ renderer.clearDepth(); renderer.render(wScene, wCam); }
 }
 loadModels();
