@@ -89,6 +89,23 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #quit{pointer-events:auto;min-height:28px;padding:0 10px;font-size:11px;border-radius:7px}
 #tip{position:fixed;left:50%;top:calc(max(12px,env(safe-area-inset-top)) + 108px);transition:opacity .6s;transform:translateX(-50%);font-size:12px;color:var(--dim);background:var(--panel);padding:5px 10px;border-radius:7px;text-align:center;max-width:90vw}
 @media (min-width:900px){#gun{width:430px}}
+/* played sideways: phone held in landscape like a gun */
+@media (orientation:landscape){
+  #score{top:max(10px,env(safe-area-inset-top));max-width:calc(100vw - 480px)}
+  #feed{top:calc(max(12px,env(safe-area-inset-top)) + 70px)}
+  #tip{top:auto;bottom:calc(max(12px,env(safe-area-inset-bottom)) + 4px)}
+  #fire{bottom:max(20px,env(safe-area-inset-bottom));width:104px;height:104px}
+  #rel{bottom:max(26px,env(safe-area-inset-bottom));right:calc(max(18px,env(safe-area-inset-right)) + 116px)}
+  #scope{bottom:calc(max(20px,env(safe-area-inset-bottom)) + 116px);right:calc(max(18px,env(safe-area-inset-right)) + 22px)}
+  #wpns{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 84px)}
+  #wpns button{height:40px}
+  #gun{width:min(40vw,440px);bottom:-6vh}
+}
+#rotate{position:fixed;inset:0;z-index:20;display:none;place-items:center;text-align:center;background:#0b0d10;padding:24px}
+#rotate b{display:block;font-size:20px;margin-top:14px}#rotate small{color:var(--dim)}
+#rotate svg{width:90px;animation:rot 1.8s ease-in-out infinite}
+@keyframes rot{0%,20%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
+@media (orientation:portrait){ body.playing #rotate{display:grid} }
 </style>
 </head>
 <body>
@@ -118,6 +135,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
   </div>
 </div>
 
+<div id="rotate"><div><svg viewBox="0 0 60 100"><rect x="6" y="4" width="48" height="92" rx="8" fill="none" stroke="#ffb347" stroke-width="5"/><circle cx="30" cy="86" r="4" fill="#ffb347"/></svg><b>Turn your phone sideways</b><small>Camera Arena is played in landscape, holding the phone like a gun</small></div></div>
 <div id="lobby">
   <div class="card">
     <h1>DUST YARD · <b>CAMERA ARENA</b></h1>
@@ -131,6 +149,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
     <div class="row"><button id="go" type="button">Join / create room</button></div>
     <div id="lobErr" role="alert"></div>
     <p class="note"><b>How it works.</b> Everyone opens this page on their phone, joins the same room code and wears a top in their own colour. The camera finds people; when your crosshair is on someone, the colour on their chest tells the game who you hit. Nothing from your camera leaves your phone.</p>
+    <p class="note"><b>Hold your phone sideways</b> — the game plays in landscape.</p>
     <p class="note"><b>Play safe.</b> Clear the floor, keep away from stairs and glass, and walk — don't run while looking at your screen.</p>
     <p class="note"><a href="index.html" style="color:var(--dim)">← back to Dust Yard</a></p>
   </div>
@@ -179,7 +198,8 @@ async function join(){
   initAudio();
   try{ await startCamera(); }
   catch(e){ $('go').disabled = false; $('go').textContent = 'Join / create room'; $('lobErr').textContent = 'Camera blocked — allow camera access for this site and try again.'; return; }
-  $('lobby').classList.add('hidden'); $('hud').classList.remove('hidden');
+  $('lobby').classList.add('hidden'); $('hud').classList.remove('hidden'); document.body.classList.add('playing');
+  try{ const de = document.documentElement; if(de.requestFullscreen) await de.requestFullscreen({ navigationUI:'hide' }); if(screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); }catch(e){}   // iPhone ignores these; the rotate prompt covers it
   $('roomCode').textContent = code;
   history.replaceState(null, '', '?room=' + code);
   connect(); loadModel(); running = true; requestAnimationFrame(loop);
@@ -345,13 +365,20 @@ function draw(now){
   const fresh = performance.now() - lastDet < 900, on = fresh && personAtCrosshair();
   $('cross').classList.toggle('on', !!on);
   if(!fresh) return;
-  for(const p of persons){ const b = screenBox(p), id = p.who ? playerByColor(p.who) : null, col = p.who ? COLORS[p.who].hex : 'rgba(255,255,255,.75)', L = Math.min(b.w, b.h)*0.18, hot = on && on.p === p;
-    og.strokeStyle = hot ? '#ff4a3a' : col; og.lineWidth = hot ? 3 : 2; og.beginPath();
-    for(const [x, y, dx, dy] of [[b.x,b.y,1,1],[b.x+b.w,b.y,-1,1],[b.x,b.y+b.h,1,-1],[b.x+b.w,b.y+b.h,-1,-1]]){ og.moveTo(x + dx*L, y); og.lineTo(x, y); og.lineTo(x, y + dy*L); }
-    og.stroke();
-    if(id || p.who){ const label = id ? nameOf(id) + ' · ' + (players.get(id).hp|0) : p.who; og.font = '700 13px ui-monospace,Menlo,monospace';
-      const tw = og.measureText(label).width + 12; og.fillStyle = 'rgba(10,12,16,.7)'; og.fillRect(b.x + b.w/2 - tw/2, b.y - 24, tw, 19);
-      og.fillStyle = col; og.fillText(label, b.x + b.w/2 - tw/2 + 6, b.y - 10); } }
+  // every person on camera is an enemy: a red glowing outline hugging their body (rounded, tapered at the head)
+  for(const p of persons){ const b = screenBox(p), hot = on && on.p === p, id = p.who ? playerByColor(p.who) : null;
+    const dead = id && players.get(id) && players.get(id).alive === false;
+    og.save(); og.shadowColor = dead ? 'rgba(160,160,160,.6)' : 'rgba(255,40,30,.95)'; og.shadowBlur = hot ? 26 : 16;
+    og.strokeStyle = dead ? 'rgba(170,170,170,.6)' : hot ? '#ff5a46' : 'rgba(255,45,35,.9)'; og.lineWidth = hot ? 4 : 2.5;
+    const x = b.x, y = b.y, w = b.w, h = b.h, hw = w*0.2, hr = Math.min(w*0.22, h*0.09);
+    og.beginPath();                                                        // head bubble on top of a rounded body
+    og.moveTo(x + w*0.5 - hw, y + hr*2.1);
+    og.quadraticCurveTo(x + w*0.5 - hw, y, x + w*0.5, y);
+    og.quadraticCurveTo(x + w*0.5 + hw, y, x + w*0.5 + hw, y + hr*2.1);
+    og.lineTo(x + w - w*0.06, y + h*0.2); og.quadraticCurveTo(x + w, y + h*0.22, x + w, y + h*0.3);
+    og.lineTo(x + w*0.9, y + h); og.lineTo(x + w*0.1, y + h);
+    og.lineTo(x, y + h*0.3); og.quadraticCurveTo(x, y + h*0.22, x + w*0.06, y + h*0.2); og.closePath();
+    og.stroke(); og.globalAlpha = hot ? 0.14 : 0.07; og.fillStyle = '#ff2a1a'; og.fill(); og.restore(); }
 }
 // ---------------- HUD ----------------
 function hud(){
