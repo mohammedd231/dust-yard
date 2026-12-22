@@ -42,7 +42,15 @@ body{background:var(--bg);color:var(--fg);font-family:var(--mono);font-size:13px
 #gload .glS{font-size:11px;color:#9aa3ad;font-weight:500}
 html.ar #arVid{display:block;position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000;transform-origin:50% 50%}
 html.ar #arOv{display:block;position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
-html.ar .tc .stick{display:none}
+html.ar .tc{display:none!important}
+#arCtl{display:none}
+html.ar #arCtl{display:block;position:fixed;inset:0;z-index:5;pointer-events:none}
+#arCtl button{pointer-events:auto;position:fixed;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(10,12,16,.45);color:#fff;font:700 14px/1 ui-monospace,Menlo,monospace;letter-spacing:.06em;-webkit-tap-highlight-color:transparent;touch-action:none;-webkit-user-select:none;user-select:none;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+#arFire{right:calc(env(safe-area-inset-right,0px) + 28px);bottom:calc(env(safe-area-inset-bottom,0px) + 34px);width:110px;height:110px;border-color:rgba(255,90,60,.85)!important}
+#arAim{left:calc(env(safe-area-inset-left,0px) + 28px);bottom:calc(env(safe-area-inset-bottom,0px) + 34px);width:110px;height:110px}
+#arRel{right:calc(env(safe-area-inset-right,0px) + 50px);bottom:calc(env(safe-area-inset-bottom,0px) + 160px);width:66px;height:66px;font-size:10px!important}
+#arCtl button.dn{background:rgba(255,120,60,.45)}
+html.ar #coins,html.ar #slot1,html.ar #slot3,html.ar #slot4,html.ar #slot5,html.ar #reloadHint,html.ar #touchNote{display:none!important}
 html.ar #mini,html.ar #minimap{display:none}
 @media (orientation:portrait){ html.ar #arRot{display:grid;position:fixed;inset:0;z-index:50;place-items:center;text-align:center;background:#0b0d10;color:#eee;padding:24px} html.ar #arRot b{display:block;font-size:20px;margin-bottom:8px} html.ar #arRot small{color:#9aa3ad} }
 #arGate{position:fixed;inset:0;z-index:60;display:grid;place-items:center;text-align:center;background:radial-gradient(ellipse at 50% 30%,#1b2029,#0b0d10 70%);color:#eee;padding:24px}
@@ -214,6 +222,7 @@ html.touch .slots,html.touch .wslots{display:none}
 <div id="gload" aria-live="polite"><div class="glT" id="glT">Loading game files…</div><div class="glBar"><i id="glI"></i></div><div class="glS" id="glS">starting download</div></div>
 <video id="arVid" playsinline muted autoplay></video>
 <canvas id="arOv"></canvas>
+<div id="arCtl"><button id="arAim" type="button">AIM</button><button id="arRel" type="button">RELOAD</button><button id="arFire" type="button">FIRE</button></div>
 <div id="stage"></div>
 <div id="arRot"><div><b>Turn your phone sideways</b><small>Camera Arena is played in landscape, holding the phone like a gun</small></div></div>
 <div id="arGate" hidden><div><div class="arT">DUST YARD · <b>CAMERA ARENA</b></div><p id="arGateSub">Room</p><button id="arStart" class="btn primary" type="button">Tap to start</button><p class="arN">Hold your phone sideways · nothing from your camera leaves your phone</p><a href="index.html" class="arN">Back to Dust Yard</a></div></div>
@@ -2026,6 +2035,7 @@ function damageBot(b, dmg, hs, wpn, t){
 }
 const MELEE_TIME = 0.5;
 function startMelee(t){
+  if(AR.on) return;
   if(!P.alive || P.melee > 0 || t < P.meleeCd || P.switchT > 0) return;
   if(P.reload > 0) P.reload = 0;
   P.melee = MELEE_TIME; P.meleeHitDone = false; P.meleeCd = t + 0.75; P.ml++; P.sprint = false;
@@ -2066,6 +2076,7 @@ function meleeHit(t){
   hitmarker(killed || backstab, false);
 }
 function switchWeapon(w){
+  if(AR.on && w !== 2) return;                                   // Camera Arena: AK only
   if(!P.alive || P.melee > 0) return;
   if(w === P.nextWeapon) return;
   if(w === P.weapon && P.switchT <= 0) return;
@@ -2657,13 +2668,13 @@ function glStatus(t, s){ GL.extra = t ? { t, s } : null; if(!t){ $('gload').clas
 function loadModels(){
   if(!THREE.GLTFLoader) return;
   const loader = new THREE.GLTFLoader();
-  loader.load('models/jetski/jetski.glb', g => { setupJetski(g); loader.load('models/jetski/rider_arms.glb', a => setupRiderArms(a), undefined, () => {}); }, undefined, () => {});
-  loader.load('models/heli.glb', g => setupHeli(g), undefined, () => {});
-  loader.load('models/bim/market.glb', g => setupBimMarket(g), undefined, () => {});
-  loader.load('models/bim/slipper.glb', g => setupSlipper(g), undefined, () => {});
-  loader.load('models/bim/egg_box.glb', g => setupEggBox(g), undefined, () => {});
-  loader.load('models/sniper.glb', g => { setupSniper(g); if(deployed && P.weapon === 3) sniperPlay('DRAW', 0.02); }, undefined, () => {});
-  loader.load('models/sea/boat.glb', g => {
+  if(!AR_PARAM) loader.load('models/jetski/jetski.glb', g => { setupJetski(g); loader.load('models/jetski/rider_arms.glb', a => setupRiderArms(a), undefined, () => {}); }, undefined, () => {});
+  if(!AR_PARAM) loader.load('models/heli.glb', g => setupHeli(g), undefined, () => {});
+  if(!AR_PARAM) loader.load('models/bim/market.glb', g => setupBimMarket(g), undefined, () => {});
+  if(!AR_PARAM) loader.load('models/bim/slipper.glb', g => setupSlipper(g), undefined, () => {});
+  if(!AR_PARAM) loader.load('models/bim/egg_box.glb', g => setupEggBox(g), undefined, () => {});
+  if(!AR_PARAM) loader.load('models/sniper.glb', g => { setupSniper(g); if(deployed && P.weapon === 3) sniperPlay('DRAW', 0.02); }, undefined, () => {});
+  if(!AR_PARAM) loader.load('models/sea/boat.glb', g => {
     const m = g.scene;
     m.traverse(o => { if(o.isMesh){ o.castShadow = true; o.receiveShadow = true; } });
     m.updateMatrixWorld(true);
@@ -2702,9 +2713,9 @@ function loadModels(){
     mixer.addEventListener('finished', e => { if(ARMS.cur && e.action === ARMS.cur) armsToIdle(0.15); });
     VM_FOV_HIP = 62; VM_FOV_ADS = 46;
     if(deployed && P.weapon === 2) armsPlay('DRAW', 0.02);
-    loader.load('models/arms.glb', g2 => { knifeArmsGltf = g2; setupKnifeArms(); }, undefined, () => {});
+    if(!AR_PARAM) loader.load('models/arms.glb', g2 => { knifeArmsGltf = g2; setupKnifeArms(); }, undefined, () => {});
   }, undefined, err => console.warn('Arms model failed to load; using the basic rifle.', err));
-  loader.load('models/knife.glb', g => {
+  if(!AR_PARAM) loader.load('models/knife.glb', g => {
     const m = prepModel(g.scene);
     const inner = new THREE.Group(); inner.rotation.x = -Math.PI/2; inner.add(m);
     const holder = new THREE.Group(); holder.add(inner);
@@ -5041,6 +5052,11 @@ function frame(){
 loadModels();
 initLobby();
 showView('home');
+{ const hold = (el, dn, up) => { el.addEventListener('pointerdown', e => { e.preventDefault(); el.classList.add('dn'); dn(); });
+    for(const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => { el.classList.remove('dn'); up(); }); };
+  hold($('arFire'), () => { initAudio(); firing = true; }, () => { firing = false; });
+  hold($('arAim'), () => { adsHeld = true; }, () => { adsHeld = false; });
+  $('arRel').addEventListener('click', () => { if(deployed && P.alive) startReload(); }); }
 if(AR_PARAM){ $('arGateSub').textContent = 'Room ' + AR_PARAM.code + ' · team ' + AR_PARAM.color; $('arGate').hidden = false; $('arStart').addEventListener('click', arStart); }
 updateNetUI();
 requestAnimationFrame(frame);
