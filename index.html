@@ -276,7 +276,7 @@ html.touch .slots,html.touch .wslots{display:none}
       <p class="status" id="menuStatus">Connecting to the match server…</p>
       <button id="soloBtn" class="btn ghost" type="button" hidden>Practise against bots</button>
       <button id="zombieBtn" class="btn zombie" type="button">Night Zombies · horror survival</button>
-      <a id="arenaBtn" class="btn ghost" href="arena.html" style="display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none">Camera Arena · real-life laser tag (phone)</a>
+      <a id="arenaBtn" class="btn ghost" href="/laser" style="display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;border-color:rgba(255,59,46,.55);color:#ff6a5c">LASER · real-life laser tag (phone)</a>
       <a class="btn f1" href="race">F1 Race · Shanghai</a>
       <a class="btn f1 drift" href="drift">Drift · Cougar Circuit</a>
       <a class="btn f1 fly" href="fly">Flight · Aegean Coast</a>
@@ -2332,7 +2332,7 @@ function feedNote(text){
 function updateNetUI(){
   const n = remotes.size, el = $('net'), tx = $('netText');
   el.className = 'net';
-  if(!matchId){ el.classList.add('solo'); tx.textContent = AR.on ? 'Camera Arena · room ' + AR.code + ' · ' + AR.players.size + ' in' : ZM.on ? 'Night Zombies · solo' : 'Solo practice · bots'; }
+  if(!matchId){ el.classList.add('solo'); tx.textContent = AR.on ? 'LASER · room ' + AR.code + ' · ' + (!sb ? 'offline' : AR.net === 'ok' ? AR.players.size + (AR.players.size === 1 ? ' player — waiting for friends' : ' players') : AR.net === 'lost' ? 'connection lost, retrying…' : 'connecting…') : ZM.on ? 'Night Zombies · solo' : 'Solo practice · bots'; }
   else if(roomState === 'connecting'){ tx.textContent = 'Joining ' + matchName + '…'; }
   else if(roomState === 'offline'){ el.classList.add('solo'); tx.textContent = 'Connection lost · reconnecting'; }
   else if(n === 0){ el.classList.add('live'); tx.textContent = 'Waiting for players · bots on'; }
@@ -4545,7 +4545,7 @@ function zAmbience(on){
    Opened from arena.html as index.html?arena=CODE&c=COLOUR. Same arms, AK, sniper, knife, animations, sounds and HUD;
    the 3D compound isn't drawn — the phone's camera is, behind the weapon. People on camera are found on the phone
    (TensorFlow.js COCO-SSD), outlined in red, and the colour on their chest says which player you hit. */
-const AR = { on:false, code:'', color:'red', ch:null, live:false, players:new Map(), model:null, persons:[], busy:false, lastDet:0, detT:0, idT:0, stream:null, baseFov:0 };
+const AR = { on:false, net:'',  code:'', color:'red', ch:null, live:false, players:new Map(), model:null, persons:[], busy:false, lastDet:0, detT:0, idT:0, stream:null, baseFov:0 };
 const AR_COL = { red:0, blue:220, green:135, yellow:52, purple:280 };
 const AR_HEX = { red:'#e8312a', blue:'#2d6cf0', green:'#22b35a', yellow:'#f2c618', purple:'#8e44d8' };
 const AR_PARAM = (() => { const q = new URLSearchParams(location.search); const code = (q.get('arena') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
@@ -4565,7 +4565,7 @@ async function arStart(){
   renderer.setClearColor(0x000000, 0); renderer.shadowMap.enabled = false; renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 1.25)); renderer.setSize(innerWidth, innerHeight);
   startGame(null, '', false);
   arConnect(); arLoadModel(); updateNetUI();
-  banner('Camera Arena · room ' + AR.code, 'Find your friends · hide behind real things');
+  banner('LASER · room ' + AR.code, 'Find your friends · hide behind real things');
 }
 function arExit(){
   if(!AR.on) return; AR.on = false; document.documentElement.classList.remove('ar'); renderer.setClearColor(0x000000, 1); renderer.shadowMap.enabled = true; renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 1.75)); renderer.setSize(innerWidth, innerHeight);
@@ -4581,7 +4581,7 @@ function arConnect(){
   const ch = sb.channel('dustyard-arena-' + AR.code, { config:{ broadcast:{ self:false }, presence:{ key:myId } } }); AR.ch = ch;
   ch.on('presence', { event:'sync' }, () => {
     const st = ch.presenceState(); AR.players.clear(); AR.players.set(myId, arMe());
-    for(const id in st){ const m = st[id] && st[id][st[id].length - 1]; if(m && id !== myId) AR.players.set(id, { n:cleanName(String(m.n || 'Player')), c:AR_COL[m.c] !== undefined ? m.c : 'red', alive:m.alive !== false, k:m.k|0, d:m.d|0 }); }
+    for(const id in st){ const m = st[id] && st[id][st[id].length - 1]; if(m && id !== myId && !m.lobby) AR.players.set(id, { n:cleanName(String(m.n || 'Player')), c:AR_COL[m.c] !== undefined ? m.c : 'red', alive:m.alive !== false, k:m.k|0, d:m.d|0 }); }
     updateNetUI();
     if([...AR.players].some(([id, p]) => id !== myId && p.c === AR.color)) banner('Someone else is ' + AR.color, 'pick different colours so the game can tell you apart');
   });
@@ -4597,7 +4597,12 @@ function arConnect(){
     const wn = p.w === 'sn' ? SNIPER_NAME : p.w === 'kn' ? 'Knife' : RIFLE_NAME;
     if(p.killer === myId){ P.k++; hitmarker(true, !!p.hs); banner('Tagged ' + arName(p.victim), p.hs ? 'headshot' : 'eliminated'); arTrack(); }
     if(p.victim !== myId) feed(arName(p.killer), arName(p.victim), !!p.hs, p.killer === myId, wn); });
-  ch.subscribe(st => { AR.live = st === 'SUBSCRIBED'; if(AR.live) arTrack(); updateNetUI(); });
+  AR.net = 'connecting';
+  ch.subscribe(st => {
+    if(st === 'SUBSCRIBED'){ AR.live = true; AR.net = 'ok'; arTrack(); }
+    else if(st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' || st === 'CLOSED'){ AR.live = false; AR.net = 'lost';
+      if(AR.on && AR.ch === ch) setTimeout(() => { if(AR.on && !AR.live && AR.ch === ch){ try{ sb.removeChannel(ch); }catch(e){} arConnect(); } }, 2500); }   // reconnect by itself
+    updateNetUI(); });
 }
 function arName(id){ const p = AR.players.get(id); return p ? p.n : 'someone'; }
 function arSend(ev, payload){ if(AR.ch && AR.live){ try{ AR.ch.send({ type:'broadcast', event:ev, payload }); }catch(e){} } }

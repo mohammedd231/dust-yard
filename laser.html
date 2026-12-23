@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#08090b">
+<title>Dust Yard · LASER</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Saira+Condensed:wght@500;600;800&display=swap">
+<style>
+/* VOICE: tactical, terse — a laser-tag briefing screen
+   IDEA: a weapon sight on a dark range; the lobby is a three-step briefing card
+   PICTURE: a live scanning reticle behind the card, red sweep
+   COLOUR and TYPE: near-black, one hot red, team colours only on the swatches; Saira Condensed + JetBrains Mono (the game's own)
+   LAYOUT: one centred card, steps stacked; waiting room grows in place */
+:root{--bg:#08090b;--panel:rgba(14,16,20,.86);--line:rgba(255,255,255,.1);--ink:#eef1f4;--dim:#8b939c;--hot:#ff3b2e;--amb:#ffb347;
+  --mono:'JetBrains Mono',ui-monospace,Menlo,monospace;--disp:'Saira Condensed','Arial Narrow',sans-serif;
+  --red:#e8312a;--blue:#2d6cf0;--green:#22b35a;--yellow:#f2c618;--purple:#8e44d8}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:14px/1.5 var(--mono)}
+body{overflow-x:hidden}
+/* background: range grid + sweeping reticle */
+.bg{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.bg::before{content:'';position:absolute;inset:-50%;background:
+  linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px) 0 0/44px 44px,
+  linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px) 0 0/44px 44px;transform:perspective(600px) rotateX(58deg) translateY(10%);transform-origin:50% 100%}
+.ret{position:absolute;left:50%;top:42%;width:min(130vw,900px);aspect-ratio:1;transform:translate(-50%,-50%);opacity:.5}
+.ret circle{fill:none;stroke:rgba(255,59,46,.25)}
+.sweep{transform-origin:450px 450px;animation:sw 4s linear infinite}
+@keyframes sw{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.sweep{animation:none}}
+.wrap{position:relative;min-height:100vh;display:grid;place-items:center;padding:max(22px,env(safe-area-inset-top)) 16px max(22px,env(safe-area-inset-bottom))}
+.card{width:min(480px,100%);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px 20px 20px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 30px 80px rgba(0,0,0,.55)}
+.brand{display:flex;align-items:center;gap:12px}
+.brand svg{width:44px;height:44px;flex:none}
+.brand h1{margin:0;font:800 44px/0.9 var(--disp);letter-spacing:.06em}
+.brand h1 span{color:var(--hot);text-shadow:0 0 18px rgba(255,59,46,.55)}
+.brand p{margin:2px 0 0;font-size:11px;color:var(--dim);letter-spacing:.14em;text-transform:uppercase}
+.lede{color:var(--dim);font-size:13px;margin:14px 0 4px}
+.step{margin-top:18px}
+.lbl{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin-bottom:8px}
+.lbl b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:rgba(255,59,46,.15);color:var(--hot);font-size:11px}
+input[type=text]{width:100%;font:600 16px var(--mono);color:var(--ink);background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:11px;padding:13px 14px;outline:none}
+input[type=text]:focus{border-color:var(--hot);box-shadow:0 0 0 3px rgba(255,59,46,.18)}
+.colors{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.sw{position:relative;aspect-ratio:1;border-radius:14px;border:2px solid transparent;cursor:pointer;display:grid;place-items:end center;padding-bottom:6px;font:600 9px var(--mono);letter-spacing:.02em;color:rgba(255,255,255,.92);text-transform:uppercase;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.sw[aria-pressed=true]{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.18),0 8px 22px rgba(0,0,0,.4)}
+.sw[aria-pressed=true]::before{content:'✓';position:absolute;top:6px;right:8px;font-size:13px}
+.sw.taken{opacity:.35}
+.sw.taken::after{content:'TAKEN';position:absolute;inset:auto 0 22px;text-align:center;font-size:9px}
+.hint{font-size:12px;color:var(--dim);margin-top:8px}
+.rowb{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+button{font:700 14px var(--mono);letter-spacing:.08em;text-transform:uppercase;min-height:48px;border-radius:11px;border:0;cursor:pointer;padding:0 16px;color:#fff;background:var(--hot);box-shadow:0 8px 24px rgba(255,59,46,.3)}
+button.ghost{background:rgba(255,255,255,.06);color:var(--ink);border:1px solid var(--line);box-shadow:none}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,.sw:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.or{display:flex;align-items:center;gap:10px;color:var(--dim);font-size:11px;margin:10px 0;letter-spacing:.14em}
+.or::before,.or::after{content:'';flex:1;height:1px;background:var(--line)}
+/* waiting room */
+#room{display:none}
+#room.on{display:block}
+.code{display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(255,59,46,.08);border:1px dashed rgba(255,59,46,.45);border-radius:12px;padding:12px 14px}
+.code b{font:800 38px/1 var(--disp);letter-spacing:.22em}
+.code small{display:block;font-size:10px;color:var(--dim);letter-spacing:.14em}
+.status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);margin:12px 0 6px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--amb);box-shadow:0 0 8px var(--amb)}
+.dot.ok{background:#3ddc84;box-shadow:0 0 8px #3ddc84}.dot.bad{background:var(--hot);box-shadow:0 0 8px var(--hot)}
+.plist{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.plist li{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-weight:600}
+.plist li i{width:14px;height:14px;border-radius:50%;flex:none}
+.plist li em{margin-left:auto;font-style:normal;font-size:11px;color:var(--dim);font-weight:400}
+.plist li.me{border-color:rgba(255,255,255,.3)}
+.empty{font-size:12px;color:var(--dim);padding:6px 2px}
+.go{margin-top:14px;width:100%;min-height:56px;font-size:16px}
+.rules{margin:16px 0 0;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid var(--line);font-size:12px;color:var(--dim);display:grid;gap:6px}
+.rules b{color:var(--ink)}
+.back{display:block;text-align:center;margin-top:14px;font-size:12px;color:var(--dim)}
+.err{color:var(--hot);font-size:12px;min-height:1em;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true">
+  <svg class="ret" viewBox="0 0 900 900">
+    <circle cx="450" cy="450" r="430"/><circle cx="450" cy="450" r="310"/><circle cx="450" cy="450" r="190"/><circle cx="450" cy="450" r="70"/>
+    <defs><linearGradient id="sg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff3b2e" stop-opacity="0"/><stop offset="1" stop-color="#ff3b2e" stop-opacity=".35"/></linearGradient></defs>
+    <path class="sweep" d="M450 450 L880 450 A430 430 0 0 0 820 230 Z" fill="url(#sg)"/>
+  </svg>
+</div>
+<main class="wrap">
+  <section class="card" aria-labelledby="t">
+    <div class="brand">
+      <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="17" fill="none" stroke="#ff3b2e" stroke-width="2.5"/><path d="M22 2v10M22 32v10M2 22h10M32 22h10" stroke="#ff3b2e" stroke-width="2.5"/><circle cx="22" cy="22" r="3" fill="#ff3b2e"/></svg>
+      <div><h1 id="t">LASER<span>.</span></h1><p>Dust Yard · real-life laser tag</p></div>
+    </div>
+    <p class="lede">Your room is the map. Your friends are the targets. Your phone is the gun.</p>
+
+    <div id="setup">
+      <div class="step"><div class="lbl"><b>1</b>Call sign</div>
+        <input type="text" id="nm" maxlength="14" autocomplete="off" placeholder="Viper"></div>
+      <div class="step"><div class="lbl"><b>2</b>Team colour</div>
+        <div class="colors" id="colors"></div>
+        <div class="hint">Wear a top this colour — it tells the game who you hit. Everyone needs a different one.</div></div>
+      <div class="step"><div class="lbl"><b>3</b>Room</div>
+        <button id="create" type="button" style="width:100%">Create a room</button>
+        <div class="or">OR JOIN</div>
+        <div class="rowb"><input type="text" id="code" maxlength="6" autocomplete="off" placeholder="Room code" style="text-transform:uppercase;letter-spacing:.2em"><button class="ghost" id="join" type="button">Join</button></div>
+        <div class="err" id="err" role="alert"></div></div>
+    </div>
+
+    <div id="room" aria-live="polite">
+      <div class="step"><div class="code"><div><small>ROOM CODE — friends join with this</small><b id="rcode">----</b></div><button class="ghost" id="share" type="button">Share</button></div></div>
+      <div class="status"><span class="dot" id="dot"></span><span id="stx">Connecting to the room…</span></div>
+      <ul class="plist" id="plist"></ul>
+      <button class="go" id="start" type="button">Start · open camera</button>
+      <button class="ghost" id="leave" type="button" style="width:100%;margin-top:8px;min-height:42px">Change room</button>
+    </div>
+
+    <div class="rules">
+      <div><b>Hold the phone sideways.</b> Left thumb aims, right thumb fires.</div>
+      <div><b>Hide behind real things.</b> If the camera can’t see you, you can’t be hit.</div>
+      <div><b>Play safe.</b> Clear the floor, no running, keep away from stairs and glass. Nothing from your camera leaves your phone.</div>
+    </div>
+    <a class="back" href="/">← Back to Dust Yard</a>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const COLORS = { red:'#e8312a', blue:'#2d6cf0', green:'#22b35a', yellow:'#f2c618', purple:'#8e44d8' };
+const SB_URL = 'https://vuykcfntjnddiponkvnl.supabase.co', SB_KEY = 'sb_publishable_N_rEQjCq1_PBIs66-kCukw_sq_Tq0uG';
+const myId = Array.from(crypto.getRandomValues(new Uint8Array(9)), b => (b % 36).toString(36)).join('');
+const get = (k, d) => { try{ const v = localStorage.getItem('dustyard.' + k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } };
+const set = (k, v) => { try{ localStorage.setItem('dustyard.' + k, JSON.stringify(v)); }catch(e){} };
+let pick = get('arenaColor2', 'red'); if(!COLORS[pick]) pick = 'red';
+let sb = null, ch = null, code = '', live = false, people = {};
+$('nm').value = get('name', '');
+for(const k in COLORS){ const b = document.createElement('button'); b.type = 'button'; b.className = 'sw'; b.dataset.c = k; b.style.background = 'linear-gradient(160deg,' + COLORS[k] + ',' + COLORS[k] + 'bb)'; b.textContent = k;
+  b.setAttribute('aria-label', k + ' team'); b.addEventListener('click', () => { pick = k; set('arenaColor2', k); paint(); track(); }); $('colors').append(b); }
+function paint(){ const taken = new Set(Object.entries(people).filter(([id]) => id !== myId).map(([, p]) => p.c));
+  for(const b of $('colors').children){ b.setAttribute('aria-pressed', b.dataset.c === pick ? 'true' : 'false'); b.classList.toggle('taken', taken.has(b.dataset.c)); } }
+paint();
+const name = () => ($('nm').value.trim() || 'Player').slice(0, 14);
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
+$('create').addEventListener('click', () => enter(newCode()));
+$('join').addEventListener('click', () => { const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if(c.length < 4){ $('err').textContent = 'Enter the 4-letter room code your friend sees.'; return; } enter(c); });
+$('code').addEventListener('keydown', e => { if(e.key === 'Enter') $('join').click(); });
+const q = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+if(q) { $('code').value = q; }
+function enter(c){
+  set('name', name()); code = c.slice(0, 6); $('err').textContent = '';
+  $('setup').style.display = 'none'; $('room').classList.add('on'); $('rcode').textContent = code;
+  try{ history.replaceState(null, '', '/laser?room=' + code); }catch(e){}
+  connect();
+}
+// the waiting room joins the very same realtime room the game uses, so you see each other before opening the camera
+function connect(){
+  try{ sb = sb || (window.supabase ? window.supabase.createClient(SB_URL, SB_KEY, { auth:{ persistSession:false, autoRefreshToken:false } }) : null); }catch(e){ sb = null; }
+  if(!sb){ status('bad', 'Can’t reach the game server — check your internet and reload'); return; }
+  if(ch){ try{ sb.removeChannel(ch); }catch(e){} }
+  live = false; status('', 'Connecting to the room…');
+  ch = sb.channel('dustyard-arena-' + code, { config:{ broadcast:{ self:false }, presence:{ key:myId } } });
+  ch.on('presence', { event:'sync' }, () => { const st = ch.presenceState(); people = {};
+    for(const id in st){ const m = st[id] && st[id][st[id].length - 1]; if(m) people[id] = { n:String(m.n || 'Player').slice(0, 14), c:COLORS[m.c] ? m.c : 'red', lobby:!!m.lobby }; }
+    list(); paint(); });
+  ch.subscribe(s => { if(s === 'SUBSCRIBED'){ live = true; track(); status('ok', 'Connected'); }
+    else if(s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED'){ live = false; status('bad', 'Connection lost — retrying…'); setTimeout(() => { if(!live && code) connect(); }, 2500); } });
+}
+function track(){ if(ch && live){ try{ const p = ch.track({ n:name(), c:pick, lobby:true }); if(p && p.catch) p.catch(() => {}); }catch(e){} } }
+$('nm').addEventListener('change', () => { set('name', name()); track(); });
+function status(k, t){ $('dot').className = 'dot' + (k ? ' ' + k : ''); $('stx').textContent = t; }
+function list(){
+  const ul = $('plist'); ul.textContent = ''; const ids = Object.keys(people);
+  for(const id of ids){ const p = people[id], li = document.createElement('li'); if(id === myId) li.className = 'me';
+    const dot = document.createElement('i'); dot.style.background = COLORS[p.c]; const em = document.createElement('em'); em.textContent = id === myId ? 'you' : p.lobby ? 'waiting' : 'in the game';
+    li.append(dot, document.createTextNode(p.n), em); ul.append(li); }
+  const n = ids.length, others = n - (people[myId] ? 1 : 0);
+  if(live) status('ok', others ? n + ' players in this room' : 'Connected — waiting for friends to join with code ' + code);
+  const clash = ids.some(id => id !== myId && people[id].c === pick);
+  $('start').disabled = false; $('start').textContent = clash ? 'Someone else is ' + pick + ' — pick another colour' : 'Start · open camera';
+  if(clash) $('start').disabled = true;
+  if(clash){ $('setup').style.display = 'block'; for(const el of $('setup').querySelectorAll('.step')) el.style.display = el.querySelector('#colors') ? 'block' : 'none'; }
+}
+$('share').addEventListener('click', async () => { const url = location.origin + '/laser?room=' + code;
+  try{ if(navigator.share){ await navigator.share({ title:'Dust Yard LASER', text:'Join my laser tag room ' + code, url }); return; } }catch(e){}
+  try{ await navigator.clipboard.writeText(url); $('share').textContent = 'Copied'; setTimeout(() => $('share').textContent = 'Share', 1500); }catch(e){} });
+$('leave').addEventListener('click', () => { try{ if(ch) sb.removeChannel(ch); }catch(e){} ch = null; code = ''; people = {}; $('room').classList.remove('on'); $('setup').style.display = 'block'; for(const el of $('setup').querySelectorAll('.step')) el.style.display = 'block'; try{ history.replaceState(null, '', '/laser'); }catch(e){} });
+$('start').addEventListener('click', () => { set('name', name()); set('arenaColor2', pick); try{ if(ch) sb.removeChannel(ch); }catch(e){}
+  location.href = '/?arena=' + encodeURIComponent(code) + '&c=' + encodeURIComponent(pick) + '&go=1'; });
+}
+</script>
+</body>
+</html>
