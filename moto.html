@@ -63,7 +63,7 @@ kbd{font-family:'JetBrains Mono',monospace;font-size:12px;background:#1d2329;bor
 <div id="toast" class="panel"></div>
 <div id="menu"><div class="card panel">
   <h1>DUST YARD <span>MOTO</span></h1>
-  <div class="sub">Yamaha R1 · Shanghai circuit · first person</div>
+  <div class="sub" id="subline">Yamaha R1 · Shanghai circuit · first person</div>
   <div class="keys">
     <b>WASD / mouse</b><span>walk and look (click to lock the mouse)</span>
     <b>E</b><span>get on the bike · shift up while riding</span>
@@ -77,7 +77,7 @@ kbd{font-family:'JetBrains Mono',monospace;font-size:12px;background:#1d2329;bor
   <div id="loadWrap"><div id="loadBar"></div></div>
   <div id="loadTxt">Loading…</div>
   <button id="startBtn" disabled>START</button>
-  <a href="/">← Dust Yard</a>
+  <a href="/">← Dust Yard</a> &nbsp; <a id="gfxLink" href="/moto-hd">HD graphics →</a>
 </div></div>
 <canvas id="dashMirror" width="512" height="256"></canvas>
 <div id="err"></div>
@@ -96,8 +96,10 @@ const DEG = Math.PI/180;
 const store = { get(k,d){ try{ const v = localStorage.getItem('dym.'+k); return v==null ? d : JSON.parse(v); }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem('dym.'+k, JSON.stringify(v)); }catch(e){} } };
 
 /* ================= renderer, scene, sky ================= */
+// HD build (/moto-hd): volumetric clouds, sky light probe (diffuse GI) + ground bounce, normal maps, instanced grass, 4K shadows
+const HD = /[?&]hd=1/.test(location.search) || /moto-hd/.test(location.pathname);
 const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75));
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, HD ? 2 : 1.75));
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -112,7 +114,7 @@ function resize(){ renderer.setSize(innerWidth, innerHeight, false); camera.aspe
 addEventListener('resize', resize); resize();
 const hemi = new THREE.HemisphereLight(0xdfe8f2, 0x5a5444, 0.55); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0d8, 2.1); sun.position.set(140, 230, 60); sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, {left:-22, right:22, top:22, bottom:-22, near:1, far:600}); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+sun.shadow.mapSize.set(HD ? 4096 : 2048, HD ? 4096 : 2048); { const e = HD ? 40 : 22; Object.assign(sun.shadow.camera, {left:-e, right:e, top:e, bottom:-e, near:1, far:600}); } sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 scene.add(sun); scene.add(sun.target);
 const SUNDIR = sun.position.clone().normalize();
 const skyMat = new THREE.ShaderMaterial({
@@ -121,6 +123,33 @@ const skyMat = new THREE.ShaderMaterial({
   vertexShader:'varying vec3 vp; void main(){ vp = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader:'uniform vec3 top; uniform vec3 hor; uniform vec3 sd; varying vec3 vp; void main(){ float h = clamp(vp.y,0.0,1.0); vec3 c = mix(hor, top, pow(h,0.5)); float s = max(dot(normalize(vp), sd),0.0); c += vec3(1.0,0.9,0.7)*(pow(s,600.0)*4.0 + pow(s,12.0)*0.18); if(vp.y<0.0) c = mix(hor, vec3(0.42,0.44,0.38), clamp(-vp.y*3.0,0.0,1.0)); gl_FragColor = vec4(c,1.0); }'
 });
+if(HD){ // raymarched cloud layer between 1.2 and 2.3 km, lit toward the sun, drifting
+  skyMat.uniforms.time = { value:0 }; skyMat.uniforms.cam = { value:new V3() };
+  skyMat.fragmentShader = `uniform vec3 top; uniform vec3 hor; uniform vec3 sd; uniform float time; uniform vec3 cam; varying vec3 vp;
+  float hash(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x + p.y + p.z)); }
+  float noise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f*f*(3.0 - 2.0*f);
+    return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+  float fbm(vec3 p){ float a = 0.5, s = 0.0; for(int i = 0; i < 5; i++){ s += a*noise(p); p = p*2.03 + 1.7; a *= 0.5; } return s; }
+  float dens(vec3 p){ float h = (p.y - 1200.0)/1100.0; float shape = smoothstep(0.0, 0.2, h)*smoothstep(1.0, 0.55, h);
+    float d = fbm(p*0.0009 + vec3(time*0.006, 0.0, time*0.003)); return clamp((d - 0.47)*3.2, 0.0, 1.0)*shape; }
+  void main(){
+    vec3 rd = normalize(vp); float h = clamp(rd.y, 0.0, 1.0); vec3 c = mix(hor, top, pow(h, 0.5));
+    float s = max(dot(rd, sd), 0.0); c += vec3(1.0, 0.9, 0.7)*(pow(s, 600.0)*4.0 + pow(s, 12.0)*0.18);
+    if(rd.y > 0.015){
+      float t0 = 1200.0/rd.y, t1 = min(2300.0/rd.y, t0 + 7000.0); float dt = (t1 - t0)/22.0;
+      float T = 1.0; vec3 L = vec3(0.0); vec3 o = vec3(cam.x, 0.0, cam.z); float jit = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)))*43758.5453); // dither the steps: no banding
+      for(int i = 0; i < 22; i++){
+        vec3 p = o + rd*(t0 + dt*(float(i) + jit)); float d = dens(p);
+        if(d > 0.01){ float ds = dens(p + sd*220.0); float lit = exp(-ds*2.2);
+          vec3 cc = mix(vec3(0.52, 0.57, 0.66), vec3(1.0, 0.97, 0.92)*1.25, lit) + vec3(1.0, 0.8, 0.6)*pow(s, 8.0)*0.4*lit;
+          float a = 1.0 - exp(-d*dt*0.0045); L += T*a*cc; T *= 1.0 - a; if(T < 0.03) break; }
+      }
+      float fade = smoothstep(0.015, 0.14, rd.y); c = mix(c, c*T + L, fade);
+    }
+    if(vp.y < 0.0) c = mix(hor, vec3(0.42, 0.44, 0.38), clamp(-vp.y*3.0, 0.0, 1.0));
+    gl_FragColor = vec4(c, 1.0); }`;
+}
 const sky = new THREE.Mesh(new THREE.SphereGeometry(3500, 32, 16), skyMat); scene.add(sky);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.MeshLambertMaterial({color:0x5f6b48}));
 ground.rotation.x = -Math.PI/2; ground.position.y = -3.7; ground.receiveShadow = true; scene.add(ground);
@@ -133,7 +162,79 @@ ground.rotation.x = -Math.PI/2; ground.position.y = -3.7; ground.receiveShadow =
   const rt = new THREE.WebGLCubeRenderTarget(128, { generateMipmaps:true, minFilter:THREE.LinearMipmapLinearFilter, encoding:THREE.sRGBEncoding });
   const cc = new THREE.CubeCamera(0.1, 100, rt); es.add(cc); cc.update(renderer, es);
   scene.environment = rt.texture;
+  if(HD){
+    // diffuse GI from the sky: project a small linear cube capture onto 9 spherical harmonics -> light probe
+    const n = 16, prt = new THREE.WebGLCubeRenderTarget(n, { type:THREE.UnsignedByteType });
+    const pc = new THREE.CubeCamera(0.1, 100, prt); es.add(pc); const keepEnc = renderer.outputEncoding; renderer.outputEncoding = THREE.LinearEncoding; pc.update(renderer, es); renderer.outputEncoding = keepEnc;
+    const sh = new THREE.SphericalHarmonics3(), basis = new Array(9).fill(0), buf = new Uint8Array(n*n*4), col = new THREE.Color(), dir = new V3();
+    let tw = 0; const px = 2/n;
+    for(let f = 0; f < 6; f++){
+      renderer.readRenderTargetPixels(prt, 0, 0, n, n, buf, f);
+      for(let i = 0; i < n*n; i++){
+        col.setRGB(buf[i*4]/255, buf[i*4+1]/255, buf[i*4+2]/255);
+        const cx = -1 + (i % n + 0.5)*px, ry = 1 - (Math.floor(i/n) + 0.5)*px;
+        switch(f){ case 0: dir.set(1, ry, -cx); break; case 1: dir.set(-1, ry, cx); break; case 2: dir.set(cx, 1, -ry); break; case 3: dir.set(cx, -1, ry); break; case 4: dir.set(cx, ry, 1); break; default: dir.set(-cx, ry, -1); }
+        const l2 = dir.lengthSq(), w = 4/(Math.sqrt(l2)*l2); tw += w; dir.normalize();
+        THREE.SphericalHarmonics3.getBasisAt(dir, basis);
+        for(let j = 0; j < 9; j++){ sh.coefficients[j].x += basis[j]*col.r*w; sh.coefficients[j].y += basis[j]*col.g*w; sh.coefficients[j].z += basis[j]*col.b*w; }
+      }
+    }
+    const k = 4*Math.PI/tw; for(let j = 0; j < 9; j++) sh.coefficients[j].multiplyScalar(k);
+    const probe = new THREE.LightProbe(sh, 1.15); scene.add(probe);
+    hemi.intensity = 0.12;
+    // first bounce off the warm asphalt/grass onto undersides (wheels, fairing bottoms, the rider)
+    const bounce = new THREE.DirectionalLight(0xb9a98a, 0.35); bounce.position.set(-SUNDIR.x, -0.6, -SUNDIR.z); scene.add(bounce);
+    prt.dispose();
+  }
 })();
+// normal maps made from the colour textures (height = luminance, Sobel slopes)
+function normalFromTexture(tex, strength){
+  const img = tex && tex.image; if(!img || !img.width) return null;
+  const W = Math.min(1024, img.width), H = Math.min(1024, img.height);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d'); x.drawImage(img, 0, 0, W, H);
+  const d = x.getImageData(0, 0, W, H), p = d.data, L = new Float32Array(W*H);
+  for(let i = 0; i < W*H; i++) L[i] = (p[i*4]*0.3 + p[i*4+1]*0.59 + p[i*4+2]*0.11)/255;
+  const at = (u, v) => L[((v + H) % H)*W + ((u + W) % W)];
+  for(let v = 0; v < H; v++) for(let u = 0; u < W; u++){
+    const dx = (at(u+1, v-1) + 2*at(u+1, v) + at(u+1, v+1)) - (at(u-1, v-1) + 2*at(u-1, v) + at(u-1, v+1));
+    const dy = (at(u-1, v+1) + 2*at(u, v+1) + at(u+1, v+1)) - (at(u-1, v-1) + 2*at(u, v-1) + at(u+1, v-1));
+    let nx = -dx*strength, ny = dy*strength, nz = 1; const l = Math.hypot(nx, ny, nz); const o = (v*W + u)*4;
+    p[o] = (nx/l*0.5 + 0.5)*255; p[o+1] = (ny/l*0.5 + 0.5)*255; p[o+2] = (nz/l*0.5 + 0.5)*255; p[o+3] = 255;
+  }
+  x.putImageData(d, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.flipY = tex.flipY; t.wrapS = tex.wrapS; t.wrapT = tex.wrapT; t.repeat.copy(tex.repeat); t.offset.copy(tex.offset); t.rotation = tex.rotation; t.center.copy(tex.center); t.anisotropy = 8;
+  return t;
+}
+// instanced grass: 3-quad tufts, wind sway in the vertex shader, one draw call
+const GRASS = { mat:null };
+function buildGrass(){
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 128; const x = cv.getContext('2d');
+  for(let i = 0; i < 16; i++){ const bx = 4 + Math.random()*56, lean = (Math.random() - 0.5)*18, h = 70 + Math.random()*56, w = 2 + Math.random()*3;
+    const g = x.createLinearGradient(0, 128, 0, 128 - h); g.addColorStop(0, '#3c4a24'); g.addColorStop(1, Math.random() < 0.5 ? '#9fae5c' : '#7f9442');
+    x.fillStyle = g; x.beginPath(); x.moveTo(bx - w, 128); x.quadraticCurveTo(bx + lean*0.3, 128 - h*0.6, bx + lean, 128 - h); x.quadraticCurveTo(bx + lean*0.3 + 1, 128 - h*0.6, bx + w, 128); x.fill(); }
+  const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding;
+  const parts = []; for(let k = 0; k < 3; k++){ const q = new THREE.PlaneGeometry(0.7, 0.42, 1, 2); q.translate(0, 0.21, 0); q.rotateY(k*Math.PI/3); parts.push(q); }
+  const pos = [], uv = [], nor = [], idx = []; let off = 0;
+  parts.forEach(q => { const P = q.attributes.position.array, U = q.attributes.uv.array; for(let i = 0; i < P.length; i++) pos.push(P[i]); for(let i = 0; i < U.length; i++) uv.push(U[i]); for(let i = 0; i < P.length/3; i++) nor.push(0, 1, 0); q.index.array.forEach(i => idx.push(i + off)); off += P.length/3; });
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setIndex(idx);
+  const mat = new THREE.MeshStandardMaterial({ map:tex, alphaTest:0.5, side:THREE.DoubleSide, roughness:0.9, metalness:0 });
+  mat.onBeforeCompile = sh => { sh.uniforms.time = GRASS.time = { value:0 };
+    sh.vertexShader = 'uniform float time;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vec4 wp = instanceMatrix*vec4(0.0, 0.0, 0.0, 1.0);
+      float sway = sin(time*1.9 + wp.x*0.35 + wp.z*0.21)*0.5 + sin(time*3.1 + wp.x*0.9)*0.25;
+      transformed.x += sway*0.09*position.y/0.42; transformed.z += sway*0.05*position.y/0.42;`); };
+  const COUNT = 70000, mesh = new THREE.InstancedMesh(geo, mat, COUNT);
+  const m4 = new THREE.Matrix4(), q = new Q4(), sc = new V3(), p = new V3(), c = new THREE.Color(), up = new V3(0, 1, 0);
+  const cx = (PAD.x0 + PAD.x1)/2, cz = (PAD.z0 + PAD.z1)/2; let n = 0;
+  for(let tries = 0; n < COUNT && tries < COUNT*4; tries++){
+    const r = Math.sqrt(Math.random())*300, a = Math.random()*Math.PI*2, x = cx + Math.cos(a)*r, z = cz + Math.sin(a)*r;
+    if(inPad(x, z) || inConn(x, z) || surfaceAt(x, z) !== SURF.grass) continue;
+    p.set(x, heightAt(x, z) - 0.02, z); q.setFromAxisAngle(up, Math.random()*Math.PI*2); const s0 = 1.1 + Math.random()*1.1; sc.set(s0, s0*(0.8 + Math.random()*0.5), s0);
+    m4.compose(p, q, sc); mesh.setMatrixAt(n, m4); c.setHSL(0.2 + Math.random()*0.06, 0.35 + Math.random()*0.2, 0.55 + Math.random()*0.25); mesh.setColorAt(n, c); n++;
+  }
+  mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if(mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.receiveShadow = true; mesh.frustumCulled = false; scene.add(mesh); GRASS.mesh = mesh;
+}
 
 /* ================= loading ================= */
 const LOAD = { files:{}, onDone:null };
@@ -1382,6 +1483,12 @@ function boot(){
     placeBike(B); B.root.updateMatrixWorld(true); oilStep(B, 0); for(let k = 0; k < 120; k++) oilStep(B, 0.03);
   }
   setupRider(got.rider);
+  if(HD){
+    got.track.scene.traverse(o => { if(o.isMesh){ const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if(m.map && !m.normalMap && m.isMeshStandardMaterial){ const nt = normalFromTexture(m.map, 3.0); if(nt){ m.normalMap = nt; m.normalScale = new THREE.Vector2(0.8, 0.8); m.needsUpdate = true; } } }); } });
+    const done = new Set();
+    BIKES.forEach(B => B.meshes.forEach(o => { const m = o.material; if(done.has(m) || !m.map || m.normalMap || !/Tire|Seats|Mechanicals|Chain|Sprocket|Exhaust|Muffler|Front_End$/.test(m.name)) return; done.add(m); const nt = normalFromTexture(m.map, 4.0); if(nt){ m.normalMap = nt; m.normalScale = new THREE.Vector2(0.6, 0.6); m.needsUpdate = true; } }));
+    buildGrass();
+  }
   buildProps();
   pumpPoints(1); NOZ.g.position.copy(NOZ.holster); NOZ.g.quaternion.copy(NOZ_REST_Q); updateHose();
   // the other two pumps get a static nozzle so their holsters aren't empty
@@ -1404,6 +1511,7 @@ function start(){
   renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock();
 }
 $('startBtn').addEventListener('click', start);
+if(HD){ $('subline').textContent = 'HD · volumetric clouds · sky GI · normal maps · instanced grass · 4K shadows'; $('gfxLink').textContent = '← standard graphics (faster)'; $('gfxLink').href = '/moto'; document.querySelector('#menu h1').innerHTML = 'DUST YARD <span>MOTO HD</span>'; }
 
 /* ================= per-frame ================= */
 const _cam = new V3(), _look = new V3(), _up = new V3();
@@ -1594,6 +1702,7 @@ function frame(){
   const cx = camera.position.x, cz = camera.position.z;
   sun.target.position.set(Math.round(cx), PAD.y, Math.round(cz)); sun.position.copy(sun.target.position).addScaledVector(SUNDIR, 300);
   sky.position.copy(camera.position);
+  if(HD){ skyMat.uniforms.time.value = G.t; skyMat.uniforms.cam.value.copy(camera.position); if(GRASS.time) GRASS.time.value = G.t; }
   if(toastT > 0){ toastT -= dt; if(toastT <= 0) $('toast').style.display = 'none'; }
   if(sfx.ready) sfx.update(dt);
   renderer.render(scene, camera);
