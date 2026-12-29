@@ -332,6 +332,66 @@ function tuneBikeMaterials(root){
   });
 }
 const BIKES = [];
+// front brake fluid reservoir (right of the dash): the model's solid cup is cut out and rebuilt clear, with fluid inside
+const RES = { c:new V3(0.087, 1.053, -0.466), h:0.037, rb:0.026, rt:0.029, N:28 };
+function cutReservoir(src){
+  src.updateMatrixWorld(true);
+  const o = src.getObjectByName('Yam_R1_Front_Forks_and_Handle_Bars_Front_End_0'); if(!o) return;
+  const geo = o.geometry, pos = geo.attributes.position, idx = geo.index ? geo.index.array : null, n = idx ? idx.length : pos.count;
+  const v = new V3(), c = new V3(), keep = [];
+  for(let t = 0; t < n; t += 3){
+    c.set(0,0,0); for(let k = 0; k < 3; k++){ v.fromBufferAttribute(pos, idx ? idx[t+k] : t+k).applyMatrix4(o.matrixWorld); c.add(v); } c.multiplyScalar(1/3);
+    const inCup = c.y > RES.c.y + 0.002 && c.y < RES.c.y + RES.h - 0.001 && Math.hypot(c.x - RES.c.x, c.z - RES.c.z) < 0.031;
+    if(!inCup){ if(idx) keep.push(idx[t], idx[t+1], idx[t+2]); else keep.push(t, t+1, t+2); }
+  }
+  geo.setIndex(new THREE.BufferAttribute(new (pos.count > 65535 ? Uint32Array : Uint16Array)(keep), 1));
+}
+const CUP_MAT = new THREE.MeshPhysicalMaterial({ color:0xf1efe6, transparent:true, opacity:0.16, roughness:0.15, metalness:0, clearcoat:1, clearcoatRoughness:0.1, depthWrite:false, side:THREE.DoubleSide, envMapIntensity:1.4 });
+const OIL_MAT = new THREE.MeshStandardMaterial({ color:0xe05200, emissive:0x2e0e00, transparent:false, roughness:0.1, metalness:0, side:THREE.DoubleSide, envMapIntensity:0.5 });
+function makeReservoir(B){
+  const g = new THREE.Group(); g.position.copy(RES.c); B.steer.userData.inner.add(g);
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(RES.rt, RES.rb, RES.h, 32, 1, true), CUP_MAT); cup.position.y = RES.h/2; cup.renderOrder = 3; g.add(cup);
+  // fluid: side wall + a free surface; the top ring follows a tilted plane through the half-full level
+  const N = RES.N, rr = RES.rb - 0.0015, H = RES.h - 0.004;
+  const P = new Float32Array((N*3 + 2)*3), Nn = new Float32Array((N*3 + 2)*3), I = [];
+  for(let i = 0; i < N; i++){ const a = i/N*Math.PI*2, x = Math.cos(a), z = Math.sin(a); for(const base of [0, N]){ Nn.set([x, 0, z], (base + i)*3); } Nn.set([0, 1, 0], (2*N + i)*3); P.set([x*rr, 0.002, z*rr], i*3); }
+  Nn.set([0, 1, 0], (3*N)*3); Nn.set([0, -1, 0], (3*N + 1)*3); P.set([0, 0.002, 0], (3*N + 1)*3);
+  for(let i = 0; i < N; i++){ const j = (i + 1) % N; I.push(i, N + i, j, j, N + i, N + j); I.push(2*N + i, 3*N, 2*N + j); I.push(i, j, 3*N + 1); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(Nn, 3)); geo.setIndex(I);
+  const oil = new THREE.Mesh(geo, OIL_MAT); oil.renderOrder = 2; oil.frustumCulled = false; g.add(oil);
+  B.oil = { mesh:oil, geo, rr, H, tx:0, tz:0, vx:0, vz:0 };
+  setOilSurface(B.oil, 0, 0);
+}
+function setOilSurface(o, kx, kz){
+  // height of the free surface at (x,z): h0 + kx*x + kz*z — a plane through the middle keeps the volume (half full)
+  const N = RES.N, P = o.geo.attributes.position.array, Nn = o.geo.attributes.normal.array, h0 = o.H*0.5;
+  const lim = (h0 - 0.002)/o.rr, m = Math.hypot(kx, kz); if(m > lim){ kx *= lim/m; kz *= lim/m; }
+  for(let i = 0; i < N; i++){
+    const a = i/N*Math.PI*2, x = Math.cos(a)*o.rr, z = Math.sin(a)*o.rr, y = 0.002 + h0 + kx*x + kz*z;
+    P[(N + i)*3] = x; P[(N + i)*3 + 1] = y; P[(N + i)*3 + 2] = z;
+    P[(2*N + i)*3] = x; P[(2*N + i)*3 + 1] = y; P[(2*N + i)*3 + 2] = z;
+  }
+  P[3*N*3] = 0; P[3*N*3 + 1] = 0.002 + h0; P[3*N*3 + 2] = 0;
+  const nl = Math.hypot(kx, 1, kz); for(let i = 2*N; i <= 3*N; i++){ Nn[i*3] = -kx/nl; Nn[i*3 + 1] = 1/nl; Nn[i*3 + 2] = -kz/nl; }
+  o.geo.attributes.position.needsUpdate = true; o.geo.attributes.normal.needsUpdate = true;
+}
+// slosh: the surface wants to sit square to the felt gravity (gravity minus the bike's acceleration), on a soft, slow spring like thick fluid
+function oilStep(B, dt){
+  const o = B.oil; if(!o) return; const s = B.state, g = 9.81;
+  const lean = s.lean + s.stand*s.standLean;
+  const aLat = (s.v || 0)*(s.yawRate || 0);
+  const side = g*Math.sin(lean) - aLat*Math.cos(lean);        // pulls the fluid toward the bike's left (-x)
+  const up = g*Math.cos(lean) + aLat*Math.sin(lean);
+  const fwd = -(s.aLong || 0) - g*Math.sin(s.pitch || 0);     // braking throws it forward (-z)
+  let tx = -Math.atan2(side, up), tz = -Math.atan2(fwd, up)*0.6;   // slope of the surface in the cup's frame
+  tx += -(s.leanV || 0)*0.22;                                  // flicks from one side to the other start a wave
+  if(S.engineOn && B === G.bike){ const jig = 0.004 + S.rpm*0.0000012; tx += (Math.random() - 0.5)*jig; tz += (Math.random() - 0.5)*jig; }
+  const w = 2*Math.PI*1.5, z = 0.32;
+  o.vx += (w*w*(tx - o.tx) - 2*z*w*o.vx)*dt; o.tx += o.vx*dt;
+  o.vz += (w*w*(tz - o.tz) - 2*z*w*o.vz)*dt; o.tz += o.vz*dt;
+  // tilt angle -> slope; x is the bike's right, so fluid running left raises the left side
+  setOilSurface(o, Math.tan(clamp(o.tx, -0.7, 0.7)), Math.tan(clamp(o.tz, -0.7, 0.7)));
+}
 function makeBike(src, idx){
   const B = { idx };
   B.root = new THREE.Group();
@@ -387,6 +447,7 @@ function makeBike(src, idx){
   B.dash = makeDash(); B.dash.mesh.position.set(0, 1.006, -0.618);
   B.inner.add(B.dash.mesh); B.dash.mesh.lookAt(new V3(0, 1.42, 0.08)); // faces the rider's eyes (local == world here)
   // headlight beam (one light, only on the bike you ride)
+  makeReservoir(B);
   B.state = { x:0, z:0, y:0, h:0, v:0, lean:0, leanV:0, pitch:0, pitchV:0, dive:0, steer:0, wf:0, wr:0, stand:1, standLean:6.5*DEG };
   BIKES.push(B); scene.add(B.root);
   return B;
@@ -1295,11 +1356,11 @@ function boot(){
   got.track.scene.traverse(o => { if(o.isMesh){ o.receiveShadow = true; const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if(m.map) m.map.anisotropy = renderer.capabilities.getMaxAnisotropy(); if(m.isMeshStandardMaterial){ m.envMapIntensity = 0.35; } }); } });
   scene.add(got.track.scene);
   setupStation(got.station);
-  const src = got.r1.scene; tuneBikeMaterials(src);
+  const src = got.r1.scene; tuneBikeMaterials(src); cutReservoir(src);
   for(let i = 0; i < 3; i++){
     const B = makeBike(src, i);
     const s = B.state; s.x = bikeParkX(i); s.z = BIKE_Z; s.h = -Math.PI/2; s.y = PAD.y; s.stand = 1;
-    placeBike(B);
+    placeBike(B); B.root.updateMatrixWorld(true); oilStep(B, 0); for(let k = 0; k < 120; k++) oilStep(B, 0.03);
   }
   setupRider(got.rider);
   buildProps();
@@ -1502,6 +1563,7 @@ function frame(){
   else if(G.phase === 'ride'){ rideStep(dt); }
   else if(G.phase === 'crash'){ crashStep(dt); }
   const B = G.bike;
+  if(B) for(let k = 0; k < 2; k++) oilStep(B, dt/2);
   if(B && G.phase !== 'mount'){ placeBike(B); B.root.updateMatrixWorld(true); if(G.phase === 'ride') poseRider(B); cameraStep(dt); }
   G.mouse.dx = G.mouse.dy = 0;
   // headlight follows the bike
