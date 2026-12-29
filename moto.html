@@ -288,7 +288,17 @@ const PEG_R = new V3(0.25, 0.44, 0.345), PEG_L = new V3(-0.25, 0.44, 0.345);
 const STEER_PARTS = /Front_Forks_and_Handle_Bars|Front_Fender|Front_Wheel|Clutch_Lever|Front_Brake|Throttle|Hazards|Highbeam|Horn_Switch|Indicator_Switch|Lights_Switches|Modes_|Menu_Select|Killswitch/;
 const FWHEEL = /Front_Wheel/, RWHEEL = /Rear_Wheel/;
 const WB = 1.405;
+// metallic blue paint: the livery texture under a metallic base and a glossy clear coat
+const PAINT = new Map();
+function paintFor(m){
+  if(!PAINT.has(m)){
+    const p = new THREE.MeshPhysicalMaterial({ map:m.map, normalMap:m.normalMap || null, color:new THREE.Color(1.08, 1.14, 1.5), metalness:0.62, roughness:0.32, clearcoat:1, clearcoatRoughness:0.06, envMapIntensity:1.5 });
+    p.name = m.name; PAINT.set(m, p);
+  }
+  return PAINT.get(m);
+}
 function tuneBikeMaterials(root){
+  root.traverse(o => { if(o.isMesh && /^(Main_Decals|Main_Decals_-_Plastics)$/.test(o.material.name)) o.material = paintFor(o.material); });
   const seen = new Set();
   root.traverse(o => {
     if(!o.isMesh) return; o.castShadow = true; o.receiveShadow = true;
@@ -296,7 +306,8 @@ function tuneBikeMaterials(root){
     const n = m.name || '';
     if(m.map) m.map.anisotropy = 8;
     m.envMapIntensity = 1;
-    if(/^Main_Decals$|Plastics/.test(n)){ m.roughness = 0.22; m.metalness = 0.15; m.envMapIntensity = 1.4; }
+    if(m.isMeshPhysicalMaterial){ /* paint, set above */ }
+    else if(/Plastics/.test(n)){ m.roughness = 0.4; m.metalness = 0.05; }
     else if(/Aluminum/.test(n)){ m.metalness = 0.85; m.roughness = 0.32; }
     else if(n === 'Forks'){ m.metalness = 1; m.roughness = 0.14; m.color.setHex(0xd9c27a); }   // gold fork tubes
     else if(/Brake_Discs|Sprocket|Chain|Bolts/.test(n)){ m.metalness = 0.8; m.roughness = 0.38; }
