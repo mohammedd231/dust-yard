@@ -136,7 +136,7 @@ scene.fog = new THREE.Fog(HORIZON, 260, 1700);
 const camera = new THREE.PerspectiveCamera(74, 1, 0.03, 14000);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
-function resize(){ renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); }
+function resize(){ renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); if(window.__speedfx) window.__speedfx.resize(); }
 addEventListener('resize', resize); resize();
 const hemi = new THREE.HemisphereLight(0xdfe8f2, 0x5a5444, 0.55); scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0d8, 2.1); sun.position.set(140, 230, 60); sun.castShadow = true;
@@ -377,7 +377,7 @@ function roomUI(){
 function sendState(){
   if(!MP.ch || !MP.live || !G.bike || (G.phase !== 'ride' && G.phase !== 'crash')) return;
   const s = G.bike.state, r2 = v => Math.round(v*100)/100, r3 = v => Math.round(v*1000)/1000;
-  const pl = { v:1, id:MP.id, n:myName, c:BIKES.indexOf(G.bike) === 2 ? 1 : 0, w:WORLD.hw ? 1 : 0, x:r2(s.x), y:r2(s.y), z:r2(s.z), h:r3(s.h), l:r3(s.lean), p:r3(s.pitch), st:r3(s.steer), sp:r2(s.v), cr:G.phase === 'crash' ? 1 : 0, e:S.engineOn ? 1 : 0, rpm:Math.round(S.rpm) };
+  const pl = { v:1, id:MP.id, n:myName, c:BIKES.indexOf(G.bike) === 2 ? 1 : 0, w:WORLD.hw ? 1 : 0, x:r2(s.x), y:r2(s.y), z:r2(s.z), h:r3(s.h), l:r3(s.lean + (s.footLeanS || 0)), p:r3(s.pitch), st:r3(s.steer), sp:r2(s.v), cr:G.phase === 'crash' ? 1 : 0, e:S.engineOn ? 1 : 0, rpm:Math.round(S.rpm) };
   try{ const p = MP.ch.send({ type:'broadcast', event:'st', payload:pl }); if(p && p.catch) p.catch(() => {}); }catch(e){}
 }
 function nameTag(name){
@@ -871,7 +871,7 @@ function setOilSurface(o, kx, kz){
 // slosh: the surface wants to sit square to the felt gravity (gravity minus the bike's acceleration), on a soft, slow spring like thick fluid
 function oilStep(B, dt){
   const o = B.oil; if(!o) return; const s = B.state, g = 9.81;
-  const lean = s.lean + s.stand*s.standLean;
+  const lean = s.lean + s.stand*s.standLean + (s.footLeanS || 0);
   const aLat = (s.v || 0)*(s.yawRate || 0);
   const side = g*Math.sin(lean) - aLat*Math.cos(lean);        // pulls the fluid toward the bike's left (-x)
   const up = g*Math.cos(lean) + aLat*Math.sin(lean);
@@ -954,7 +954,7 @@ function placeBike(B){
   const s = B.state;
   B.root.position.set(s.x, s.y, s.z);
   B.root.rotation.set(0, s.h + Math.PI, 0);
-  B.lean.rotation.set(0, 0, s.lean + s.stand*s.standLean);
+  B.lean.rotation.set(0, 0, s.lean + s.stand*s.standLean + (B.remote ? 0 : (s.footLeanS || 0)));
   // pitch: wheelie about the rear contact, dive / stoppie about the front
   const p = s.pitch, piv = p >= 0 ? 0.75 + 0.0 : -0.75;
   B.pitchPivot.position.set(0, 0, piv); B.inner.position.set(0, -s.dive, -piv);
@@ -1834,8 +1834,10 @@ function bikeStep(dt, B, inp){
   if(Math.abs(s.lean) > 58*DEG && av > 2){ startCrash('Dragged the fairing'); return; }
   // low speed: lean falls in unless moving — a foot goes down
   // stopped: the rider puts his left foot down and lets the bike rest a few degrees to the left
-  s.footLean = 5.5*DEG*smooth((1.0 - av)/0.8);
-  if(av < 1.2) { s.lean += (s.footLean - s.lean)*Math.min(1, dt*4); s.leanV *= 1 - dt*4; }
+  // eased slowly both ways: settles onto the foot over about a second as you stop, straightens as you pull away
+  const footT = 5.5*DEG*smooth((1.6 - av)/1.3);
+  s.footLeanS = (s.footLeanS || 0) + (footT - (s.footLeanS || 0))*Math.min(1, dt*1.4);
+  if(av < 1.2) { s.lean *= 1 - dt*3; s.leanV *= 1 - dt*3; }
   // move
   const ox = s.x, oz = s.z;
   s.x += Math.sin(s.h)*nv*dt; s.z += Math.cos(s.h)*nv*dt;
@@ -1924,6 +1926,7 @@ function boot(){
   // compile every shader now so nothing stalls mid-ride
   R.root.visible = true; BIKES[1].pitchPivot.children[0].add(R.root); placeBike(BIKES[1]); BIKES[1].root.updateMatrixWorld(true);
   KEY.visible = true; renderer.compile(scene, camera); KEY.visible = false;
+  SPEEDFX.render(0.016);
   BIKES[1].pitchPivot.children[0].remove(R.root); R.root.visible = false;
   $('loadTxt').textContent = 'Ready.';
   $('startBtn').disabled = false; $('hwStartBtn').disabled = false;
@@ -1953,6 +1956,43 @@ $('mpShare').addEventListener('click', () => {
 { const q = new URLSearchParams(location.search).get('room'); if(q){ $('joinCode').value = q.toUpperCase(); joinRoom(q); } }
 addEventListener('pagehide', () => leaveRoom());
 if(HD){ $('subline').textContent = 'HD · volumetric clouds · sky GI · normal maps · instanced grass · 4K shadows'; $('gfxLink').textContent = '← standard graphics (faster)'; $('gfxLink').href = '/moto'; document.querySelector('#menu h1').innerHTML = 'DUST YARD <span>MOTO HD</span>'; }
+
+/* ================= speed blur ================= */
+// above 180 km/h the world to the left and right smears (zoom blur toward the centre); the middle of the view and the bike stay sharp
+const SPEEDFX = (() => {
+  const size = new THREE.Vector2();
+  const RT = renderer.capabilities.isWebGL2 && THREE.WebGLMultisampleRenderTarget ? new THREE.WebGLMultisampleRenderTarget(4, 4, { encoding:THREE.sRGBEncoding }) : new THREE.WebGLRenderTarget(4, 4, { encoding:THREE.sRGBEncoding });
+  if(RT.samples !== undefined) RT.samples = 4;
+  const mat = new THREE.ShaderMaterial({
+    uniforms:{ tDiffuse:{ value:RT.texture }, amt:{ value:0 }, aspect:{ value:1 } },
+    vertexShader:'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader:`uniform sampler2D tDiffuse; uniform float amt; uniform float aspect; varying vec2 vUv;
+      void main(){
+        vec2 c = vec2(0.5, 0.52); vec2 d = vUv - c;
+        float side = smoothstep(0.12, 0.5, abs(d.x));                 // edges blur, centre sharp
+        float up = smoothstep(0.30, 0.56, vUv.y);                      // keep the bars, hands and tank (lower view) crisp
+        float k = amt*side*mix(0.25, 1.0, up);
+        vec4 col = vec4(0.0); float wsum = 0.0;
+        for(int i = 0; i < 12; i++){ float t = float(i)/11.0; float w = 1.0 - t*0.6; col += texture2D(tDiffuse, vUv - d*t*k*0.11)*w; wsum += w; }
+        gl_FragColor = col/wsum; }`,
+    depthTest:false, depthWrite:false
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false;
+  const fxScene = new THREE.Scene(); fxScene.add(quad); const fxCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  let amt = 0;
+  function resize(){ renderer.getDrawingBufferSize(size); RT.setSize(size.x, size.y); mat.uniforms.aspect.value = size.x/Math.max(1, size.y); }
+  resize();
+  function render(dt){
+    const kmh = G.bike && (G.phase === 'ride' || G.phase === 'crash') ? Math.abs(G.bike.state.v)*3.6 : 0;
+    const want = clamp((kmh - 180)/130, 0, 1);
+    amt += (want - amt)*Math.min(1, dt*3);
+    if(amt < 0.01){ renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
+    renderer.setRenderTarget(RT); renderer.render(scene, camera); renderer.setRenderTarget(null);
+    mat.uniforms.amt.value = amt; renderer.render(fxScene, fxCam);
+  }
+  return { render, resize };
+})();
+window.__speedfx = SPEEDFX;
 
 /* ================= per-frame ================= */
 const _cam = new V3(), _look = new V3(), _up = new V3();
@@ -2030,7 +2070,7 @@ function rideStep(dt){
   const av = Math.abs(s.v);
   POSE.tuck += ((av > 38 && S.thr > 0.5 ? 1 : 0) - POSE.tuck)*Math.min(1, dt*2);
   POSE.hang += (clamp(-s.lean/(45*DEG), -1, 1)*smooth((av - 8)/10) - POSE.hang)*Math.min(1, dt*3);
-  POSE.feetDown += ((av < 0.9 ? 1 : 0) - POSE.feetDown)*Math.min(1, dt*(av < 0.9 ? 3 : 6));
+  POSE.feetDown += (smooth((1.6 - av)/1.3) - POSE.feetDown)*Math.min(1, dt*2.2);
   if(!G.act && POSE.reach > 0) POSE.reach = Math.max(0, POSE.reach - dt*2);
   // levers, throttle, gear lever
   B.brakeLever.rotation.y = -inp.bf*0.32; B.clutchLever.rotation.y = S.clutch*0.42*(S.autoClutch && !(K.ShiftLeft || K.ShiftRight) ? 0 : 1);
@@ -2117,7 +2157,7 @@ function cameraStep(dt){
     let dyaw = ((ty - yaw) % (2*Math.PI) + 3*Math.PI) % (2*Math.PI) - Math.PI;
     yaw += dyaw*smooth(G.glance)*0.45; pitch = lerp(pitch, tp, smooth(G.glance)*0.4);
   } else G.glance = Math.max(0, (G.glance || 0) - dt*2);
-  camera.rotation.set(pitch, yaw, (s.lean - (s.footLean || 0)*0.75)*0.7);
+  camera.rotation.set(pitch, yaw, s.lean*0.7 + (s.footLeanS || 0)*0.15);
   camera.near = 0.05; camera.fov = 86 + clamp((av - 30)/60, 0, 1)*6; camera.updateProjectionMatrix();
 }
 function frame(){
@@ -2149,7 +2189,7 @@ function frame(){
   minimapStep(dt);
   if(toastT > 0){ toastT -= dt; if(toastT <= 0) $('toast').style.display = 'none'; }
   if(sfx.ready) sfx.update(dt);
-  renderer.render(scene, camera);
+  SPEEDFX.render(dt);
 }
 requestAnimationFrame(frame);
 })();
