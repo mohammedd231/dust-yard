@@ -73,6 +73,7 @@ kbd{font-family:'JetBrains Mono',monospace;font-size:12px;background:#1d2329;bor
     <b>E / Q</b><span>gear up / down (quickshifter)</span>
     <b>Shift</b><span>clutch (auto clutch on, C to switch)</span>
     <b>V · H · T · P</b><span>camera · dash view · traction control · back to the station</span>
+    <b>Controller</b><span>R2 gear up · L2 gear down · right stick ↑ throttle, ↓ brake · left stick lean · ○ rear brake · □ starter · ✕ get on · △ camera</span>
   </div>
   <div id="loadWrap"><div id="loadBar"></div></div>
   <div id="loadTxt">Loading…</div>
@@ -954,13 +955,38 @@ function onKey(code){
   else if((code === 'KeyQ' || code === 'ArrowDown') && st >= 7) shift(-1);
   else if(code === 'KeyP' && st >= 8) backToStation();
 }
-// gamepad
-function pad(){
-  const gp = navigator.getGamepads ? [...navigator.getGamepads()].find(p => p && p.connected) : null;
-  if(!gp) return null;
-  return { lean: Math.abs(gp.axes[0]) > 0.08 ? gp.axes[0] : 0, thr: gp.buttons[7] ? gp.buttons[7].value : 0, brk: gp.buttons[6] ? gp.buttons[6].value : 0, rear: gp.buttons[0] && gp.buttons[0].pressed ? 1 : 0, up: gp.buttons[5] && gp.buttons[5].pressed, dn: gp.buttons[4] && gp.buttons[4].pressed };
+// game controller (PlayStation / Xbox, standard mapping)
+//  left stick: walk / lean · right stick: look on foot, up = throttle, down = front brake when riding
+//  R2 gear up · L2 gear down · R1 throttle · L1 front brake · ○/B rear brake · ✕/A get on · □/X hold = starter
+//  △/Y camera · Options/Menu back to the station · Share/View dash view
+const GP = { on:false, lx:0, ly:0, rx:0, ry:0, thr:0, brk:0, rear:0, starter:false, prev:[], name:'' };
+const dz = (v, d) => Math.abs(v) < d ? 0 : (v - Math.sign(v)*d)/(1 - d);
+function padPoll(dt){
+  const gp = navigator.getGamepads ? [...navigator.getGamepads()].find(p => p && p.connected && p.buttons.length >= 10) : null;
+  if(!gp){ if(GP.on){ GP.on = false; toast('CONTROLLER DISCONNECTED', '', 1.6); } GP.thr = GP.brk = GP.rear = 0; GP.starter = false; GP.lx = GP.ly = GP.rx = GP.ry = 0; return; }
+  if(!GP.on){ GP.on = true; GP.name = gp.id; toast('CONTROLLER CONNECTED', 'R2 gear up · L2 gear down · right stick throttle / brake', 3); }
+  const bv = i => gp.buttons[i] ? (gp.buttons[i].value || (gp.buttons[i].pressed ? 1 : 0)) : 0;
+  const down = i => bv(i) > (GP.prev[i] ? 0.35 : 0.6);   // a little hysteresis for the analog triggers
+  GP.lx = dz(gp.axes[0] || 0, 0.12); GP.ly = dz(gp.axes[1] || 0, 0.12); GP.rx = dz(gp.axes[2] || 0, 0.12); GP.ry = dz(gp.axes[3] || 0, 0.12);
+  GP.thr = Math.max(Math.max(0, -GP.ry), bv(5));
+  GP.brk = Math.max(Math.max(0, GP.ry), bv(4));
+  GP.rear = bv(1);
+  GP.starter = down(2);
+  const press = i => { const d = down(i), was = GP.prev[i]; GP.prev[i] = d; return d && !was; };
+  // edges -> the same actions as the keyboard
+  if(press(0)) onKey(G.phase === 'menu' ? '' : 'KeyE');
+  if(press(7)) onKey('KeyE');            // R2 gear up (E also gets you on when on foot)
+  if(press(6)) onKey('KeyQ');            // L2 gear down
+  if(press(2)) onKey('KeyR');            // starter / pick the bike up after a crash
+  if(press(3)) onKey('KeyV');
+  if(press(9)) onKey('KeyP');
+  if(press(8)) onKey('KeyH');
+  [1, 4, 5].forEach(i => { GP.prev[i] = down(i); });
+  // menu: ✕ starts the game
+  if(G.phase === 'menu' && GP.prev[0] && !$('startBtn').disabled) start();
+  // look around with the right stick when on foot
+  if(G.phase === 'foot'){ G.mouse.dx += GP.rx*dt*900; G.mouse.dy += GP.ry*dt*700; }
 }
-let padUp = false, padDn = false;
 
 /* ================= phases ================= */
 function nearestBike(){ let best = null; for(const B of BIKES){ const d = Math.hypot(B.state.x - FOOT.x, B.state.z - FOOT.z); if(!best || d < best.d) best = { B, d }; } return best; }
@@ -1289,7 +1315,7 @@ function shift(dir){
 function crankEngine(dt){
   // the starter only turns with the clutch in or in neutral, side stand up and fuel in the tank
   if(!S.keyOn || S.engineOn) { S.cranking = 0; return; }
-  if(K.KeyR && G.phase === 'ride' && !G.act){
+  if((K.KeyR || GP.starter) && G.phase === 'ride' && !G.act){
     if(S.gear !== 0 && S.clutch < 0.6 && !S.autoClutch){ if(!S.warnedClutch){ S.warnedClutch = 1; toast('', 'pull the clutch or find neutral', 1.2); } S.cranking = 0; return; }
     if(S.cranking === 0){ S.crankNeed = S.coolant < 40 ? 2.9 + Math.random()*0.5 : 1.0 + Math.random()*0.4; }
     S.cranking += dt;
@@ -1520,9 +1546,9 @@ const FIXED_DT = /[?&]fixed=1/.test(location.search) ? 0.05 : 0; // headless tes
 function footStep(dt){
   const sens = 0.0022;
   FOOT.h -= G.mouse.dx*sens; FOOT.pitch = clamp(FOOT.pitch - G.mouse.dy*sens, -1.3, 1.2);
-  let f = (K.KeyW ? 1 : 0) - (K.KeyS ? 1 : 0), r = (K.KeyD ? 1 : 0) - (K.KeyA ? 1 : 0);
-  const sp = K.ShiftLeft ? 4.2 : 1.6;
-  const len = Math.hypot(f, r) || 1; f /= len; r /= len;
+  let f = (K.KeyW ? 1 : 0) - (K.KeyS ? 1 : 0) - GP.ly, r = (K.KeyD ? 1 : 0) - (K.KeyA ? 1 : 0) + GP.lx;
+  const sp = K.ShiftLeft || GP.prev[10] ? 4.2 : 1.6;
+  const len = Math.max(1, Math.hypot(f, r)); f /= len; r /= len;
   // camera looks along -z when h=0 in three.js; FOOT.h is the camera yaw
   const fx = -Math.sin(FOOT.h), fz = -Math.cos(FOOT.h);
   const nx = FOOT.x + (fx*f - fz*r)*sp*dt, nz = FOOT.z + (fz*f + fx*r)*sp*dt;
@@ -1535,7 +1561,7 @@ function footStep(dt){
   camera.position.set(FOOT.x, FOOT.y + 1.68 + Math.sin(FOOT.bob*2)*0.025, FOOT.z);
   camera.rotation.set(FOOT.pitch, FOOT.h, 0);
   const nb = nearestBike();
-  if(nb && nb.d < 2.2) prompt('<kbd>E</kbd> get on the R1<small>bike #' + (nb.B.idx + 1) + ' · parked on its side stand</small>');
+  if(nb && nb.d < 2.2) prompt('<kbd>' + (GP.on ? '✕' : 'E') + '</kbd> get on the R1<small>bike #' + (nb.B.idx + 1) + ' · parked on its side stand</small>');
   else prompt(null);
 }
 function mountStep(dt){
@@ -1561,15 +1587,13 @@ function riderEye(B, out){
 function rideStep(dt){
   const B = G.bike, s = B.state;
   // inputs
-  const gp = pad();
-  const leanIn = clamp(((K.KeyD || K.ArrowRight) ? 1 : 0) - ((K.KeyA || K.ArrowLeft) ? 1 : 0) + (gp ? gp.lean : 0), -1, 1);
+  const leanIn = clamp(((K.KeyD || K.ArrowRight) ? 1 : 0) - ((K.KeyA || K.ArrowLeft) ? 1 : 0) + GP.lx, -1, 1);
   // right = lean right; our lean angle is + to the left
   S.leanIn += (-leanIn - S.leanIn)*Math.min(1, dt*(Math.abs(-leanIn) > Math.abs(S.leanIn) ? 3.2 : 4.5));
   const canRide = G.step >= 8 && !G.act;
-  S.thrIn = canRide ? Math.max(K.KeyW ? 1 : 0, gp ? gp.thr : 0) : (G.step === 8 || G.step === 7 ? (K.KeyW ? 1 : 0) : 0);
+  S.thrIn = canRide || G.step === 8 || G.step === 7 ? Math.max(K.KeyW ? 1 : 0, GP.thr) : 0;
   if(G.act) S.thrIn = 0;
-  if(gp){ if(gp.up && !padUp) shift(1); if(gp.dn && !padDn) shift(-1); padUp = gp.up; padDn = gp.dn; }
-  const inp = { lean: S.leanIn, bf: Math.max((K.KeyS || K.ArrowDown && 0) ? 1 : 0, gp ? gp.brk : 0), br: Math.max(K.Space ? 1 : 0, gp ? gp.rear : 0) };
+  const inp = { lean: S.leanIn, bf: Math.max(K.KeyS ? 1 : 0, GP.brk), br: Math.max(K.Space ? 1 : 0, GP.rear) };
   if(G.step < 8) { inp.bf = 1; inp.lean = 0; }
   crankEngine(dt);
   // fill-up (hold F with the nozzle in)
@@ -1610,7 +1634,7 @@ function rideStep(dt){
     POSE.rightT = gripOfNozzle(); nozzleHandDir(); POSE.rightMode = 'grip'; G.lookAt = FILL_VIEW.copy(B.capAt).add(_e.set(0.2, 0.02, 0.02));
     NOZ.trigger.position.z = G.filling ? -0.03 : -0.045;
   } else if(G.keyInIgn || S.keyOn){ placeKey(B, P_IGN, S.keyOn ? Math.PI/2*0.9 : 0, 1); }
-  if(G.step === 7 && K.KeyR && !S.engineOn) POSE.rightMode = 'grip';
+  if(G.step === 7 && (K.KeyR || GP.starter) && !S.engineOn) POSE.rightMode = 'grip';
   if(NOZ.g) updateHose();
   // prompts
   const st = G.step;
@@ -1623,8 +1647,8 @@ function rideStep(dt){
     else if(st === 4) pr = '<kbd>G</kbd> hang the nozzle back up';
     else if(st === 5) pr = '<kbd>F</kbd> close the cap and take the key';
     else if(st === 6) pr = '<kbd>K</kbd> key in the ignition, turn it ON';
-    else if(st === 7) pr = S.cranking > 0 ? 'cranking…' : 'hold <kbd>R</kbd> — starter<small>' + (G.t - S.keyOnAt < 2.6 ? 'wait for the dash check…' : 'in neutral, side stand up') + '</small>';
-    else if(st === 8) pr = (S.gear === 0 ? '<kbd>Q</kbd> click down into 1st' : '<kbd>W</kbd> throttle · <kbd>A</kbd><kbd>D</kbd> lean') + '<small>cold engine — the idle is high until it warms up</small>';
+    else if(st === 7) pr = S.cranking > 0 ? 'cranking…' : 'hold <kbd>' + (GP.on ? '□' : 'R') + '</kbd> — starter<small>' + (G.t - S.keyOnAt < 2.6 ? 'wait for the dash check…' : 'in neutral, side stand up') + '</small>';
+    else if(st === 8) pr = (S.gear === 0 ? '<kbd>' + (GP.on ? 'L2' : 'Q') + '</kbd> click down into 1st' : GP.on ? '<kbd>right stick ↑</kbd> throttle · <kbd>left stick</kbd> lean' : '<kbd>W</kbd> throttle · <kbd>A</kbd><kbd>D</kbd> lean') + '<small>cold engine — the idle is high until it warms up</small>';
   }
   if(S.stalled && !S.engineOn && st >= 8) pr = 'hold <kbd>R</kbd> to restart';
   prompt(pr);
@@ -1685,6 +1709,7 @@ function frame(){
   const now = performance.now()/1000; let dt = Math.min(0.05, now - lastT); lastT = now;
   if(FIXED_DT) dt = FIXED_DT;
   G.t += dt;
+  padPoll(dt);
   if(G.phase === 'foot') footStep(dt);
   else if(G.phase === 'mount') mountStep(dt);
   else if(G.phase === 'ride'){ rideStep(dt); }
