@@ -36,8 +36,8 @@ kbd{font-family:'JetBrains Mono',monospace;font-size:12px;background:#1d2329;bor
 #toast{left:50%;top:40%;transform:translate(-50%,-50%);padding:14px 26px;font-size:28px;font-weight:800;letter-spacing:.06em;display:none;text-align:center}
 #toast small{display:block;font-size:15px;font-weight:500;color:#9aa5af;letter-spacing:.02em}
 #dot{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:rgba(255,255,255,.75);box-shadow:0 0 0 1px rgba(0,0,0,.5);display:none;pointer-events:none}
-#menu{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 30% 20%,#18324f 0%,#0b0d10 60%);z-index:5}
-#menu .card{width:min(560px,92vw);padding:28px 30px}
+#menu{position:fixed;inset:0;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;padding:24px 0;background:radial-gradient(ellipse at 30% 20%,#18324f 0%,#0b0d10 60%);z-index:5}
+#menu .card{width:min(560px,92vw);padding:28px 30px;margin:auto 0}
 #menu h1{font-size:54px;line-height:.9;font-weight:800;letter-spacing:.02em}
 #menu h1 span{color:#2f7dff}
 #menu .sub{color:#8f9aa4;font-size:17px;margin:6px 0 18px}
@@ -49,6 +49,19 @@ kbd{font-family:'JetBrains Mono',monospace;font-size:12px;background:#1d2329;bor
 #startBtn{width:100%;padding:14px;font:800 22px 'Saira Condensed',sans-serif;letter-spacing:.12em;color:#fff;background:#2f7dff;border:0;border-radius:8px;cursor:pointer}
 #startBtn:disabled{background:#28323c;color:#66717b;cursor:default}
 #menu a{color:#7fb2ff;font-size:15px;display:inline-block;margin-top:12px;text-decoration:none}
+#mp{border-top:1px solid rgba(255,255,255,.08);padding-top:14px;margin:4px 0 16px}
+#mp .row{display:flex;gap:8px;margin-bottom:8px}
+#mp input{flex:1;min-width:0;background:#141a20;border:1px solid #2b343d;border-radius:7px;color:#fff;padding:10px 12px;font:600 16px 'JetBrains Mono',monospace;outline:none}
+#mp input:focus{border-color:#2f7dff}
+#mp button{background:#1d2630;border:1px solid #34404c;color:#e9eef3;border-radius:7px;padding:10px 14px;font:700 16px 'Saira Condensed',sans-serif;letter-spacing:.06em;cursor:pointer;white-space:nowrap}
+#mp button:hover{border-color:#2f7dff}
+#mpStatus{font-size:15px;color:#8f9aa4;min-height:20px}
+#mpCode{display:none;align-items:center;gap:10px;background:#0f1a2a;border:1px solid #2f7dff;border-radius:8px;padding:10px 12px;margin-bottom:8px}
+#mpCode b{font:800 30px 'JetBrains Mono',monospace;letter-spacing:.18em;color:#fff}
+#mpCode span{flex:1;color:#9fb4d8;font-size:14px}
+#roomTag{left:16px;top:16px;padding:8px 12px;font-size:15px;display:none}
+#roomTag b{font-family:'JetBrains Mono',monospace;color:#7fb2ff}
+#minimap{position:fixed;right:16px;top:16px;width:230px;height:230px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(10,13,17,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none}
 #err{position:fixed;left:8px;bottom:8px;color:#ff8a8a;font:12px monospace;z-index:9;white-space:pre-wrap}
 </style>
 </head>
@@ -57,6 +70,8 @@ kbd{font-family:'JetBrains Mono',monospace;font-size:12px;background:#1d2329;bor
 <div id="visor"></div>
 <div id="dot"></div>
 <div id="hint" class="panel"></div>
+<div id="roomTag" class="panel"></div>
+<canvas id="minimap" width="460" height="460"></canvas>
 <div id="mapKey" class="panel" style="right:16px;bottom:16px;padding:8px 12px;font-size:15px;color:#c4ccd3;display:none"><kbd id="mkJ">J</kbd> highway &nbsp; <kbd id="mkP">P</kbd> gas station</div>
 <div id="steps" class="panel"><h3>BEFORE YOU RIDE</h3><ol id="stepList"></ol></div>
 <div id="prompt" class="panel"></div>
@@ -77,6 +92,12 @@ kbd{font-family:'JetBrains Mono',monospace;font-size:12px;background:#1d2329;bor
     <b>J</b><span>the highway: 12 km loop with a 4 km straight (D-pad ↑ on a controller)</span>
     <b>Controller</b><span>R2 gear up · L2 gear down · right stick ↑ throttle, ↓ brake · left stick lean · ○ rear brake · □ starter · ✕ get on · △ camera</span>
   </div>
+  <div id="mp">
+    <div class="row"><input id="nick" maxlength="16" placeholder="Your name" autocomplete="off"><button id="mkRoom" type="button">CREATE PRIVATE ROOM</button></div>
+    <div id="mpCode"><b id="mpCodeTxt">—</b><span>send this code to your friend</span><button id="mpShare" type="button">SHARE</button></div>
+    <div class="row"><input id="joinCode" maxlength="6" placeholder="FRIEND'S CODE" autocomplete="off" style="text-transform:uppercase"><button id="joinRoom" type="button">JOIN</button></div>
+    <div id="mpStatus">Ride solo, or make a private room for you and your friends.</div>
+  </div>
   <div id="loadWrap"><div id="loadBar"></div></div>
   <div id="loadTxt">Loading…</div>
   <button id="startBtn" disabled>START</button>
@@ -86,6 +107,7 @@ kbd{font-family:'JetBrains Mono',monospace;font-size:12px;background:#1d2329;bor
 <div id="err"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 (function(){
 'use strict';
@@ -299,6 +321,169 @@ function surfaceAt(x, z){
   return SURF.grass;
 }
 const SURF = { track:{mu:1.18, crr:0.014, bump:0.2, name:'track'}, asphalt:{mu:1.0, crr:0.016, bump:0.35, name:'asphalt'}, grass:{mu:0.52, crr:0.07, bump:1.6, name:'grass'} };
+
+/* ================= multiplayer: private rooms on the Dust Yard Supabase ================= */
+const SB_URL = 'https://vuykcfntjnddiponkvnl.supabase.co', SB_KEY = 'sb_publishable_N_rEQjCq1_PBIs66-kCukw_sq_Tq0uG';
+const MP = { sb:null, ch:null, code:null, live:false, id:Array.from(crypto.getRandomValues(new Uint8Array(9)), b => (b % 36).toString(36)).join(''), remotes:new Map(), pool:[], sendT:0, retry:0 };
+const cleanName = v => (String(v || '').replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 16)) || 'Rider';
+let myName = (() => { try{ const v = localStorage.getItem('dustyard.name'); if(v) return cleanName(JSON.parse(v)); }catch(e){} return 'Rider-' + Math.floor(Math.random()*900 + 100); })();
+function mpStatus(t){ $('mpStatus').textContent = t; }
+function saveName(){ myName = cleanName($('nick').value); $('nick').value = myName; try{ localStorage.setItem('dustyard.name', JSON.stringify(myName)); }catch(e){} if(MP.ch && MP.live) try{ MP.ch.track({ n:myName }); }catch(e){} }
+function newCode(){ const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return Array.from(crypto.getRandomValues(new Uint8Array(5)), b => A[b % A.length]).join(''); }
+function mpClient(){
+  if(MP.sb) return MP.sb;
+  try{ MP.sb = window.supabase ? window.supabase.createClient(SB_URL, SB_KEY, { auth:{ persistSession:false, autoRefreshToken:false }, realtime:{ params:{ eventsPerSecond:20 } } }) : null; }catch(e){ MP.sb = null; }
+  return MP.sb;
+}
+function joinRoom(code){
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if(code.length < 4){ mpStatus('That code looks too short.'); return; }
+  if(!mpClient()){ mpStatus("Multiplayer isn't reachable right now. Solo still works."); return; }
+  leaveRoom(); saveName();
+  MP.code = code;
+  try{ const u = new URLSearchParams(location.search); u.set('room', code); if(HD) u.set('hd', '1'); history.replaceState(null, '', location.pathname + '?' + u.toString()); }catch(e){}
+  $('mpCode').style.display = 'flex'; $('mpCodeTxt').textContent = code;
+  mpStatus('Connecting to room ' + code + '…');
+  const ch = MP.sb.channel('dym-room-' + code, { config:{ broadcast:{ self:false }, presence:{ key:MP.id } } });
+  MP.ch = ch;
+  ch.on('broadcast', { event:'st' }, m => onRemote(m && m.payload));
+  ch.on('presence', { event:'sync' }, () => roomUI());
+  ch.on('presence', { event:'leave' }, ev => { (ev && ev.leftPresences || []).forEach(() => {}); if(ev && ev.key) dropRemote(ev.key); roomUI(); });
+  ch.subscribe(st => {
+    if(st === 'SUBSCRIBED'){ MP.live = true; MP.retry = 0; try{ const p = ch.track({ n:myName }); if(p && p.catch) p.catch(() => {}); }catch(e){} roomUI(); }
+    else if(st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' || st === 'CLOSED'){
+      MP.live = false; if(MP.ch !== ch) return;
+      mpStatus('Lost the room connection — reconnecting…'); roomUI();
+      if(MP.retry++ < 6) setTimeout(() => { if(MP.code === code && MP.ch === ch) joinRoom(code); }, 1500*MP.retry);
+    }
+  });
+}
+function leaveRoom(){
+  if(MP.ch){ const c = MP.ch; MP.ch = null; try{ MP.sb.removeChannel(c); }catch(e){} }
+  MP.live = false; for(const id of [...MP.remotes.keys()]) dropRemote(id);
+}
+function roomPeople(){ if(!MP.ch || !MP.live) return []; const st = MP.ch.presenceState(), out = []; for(const k in st){ const m = st[k] && st[k][st[k].length - 1]; out.push({ id:k, n:cleanName(m && m.n) }); } return out; }
+function roomUI(){
+  const ppl = roomPeople();
+  if(MP.code){
+    const others = ppl.filter(p => p.id !== MP.id).map(p => p.n);
+    mpStatus(MP.live ? (others.length ? 'In room ' + MP.code + ' with ' + others.join(', ') + '.' : 'Room ' + MP.code + ' is open. Waiting for your friend…') : 'Connecting to room ' + MP.code + '…');
+    $('roomTag').innerHTML = 'ROOM <b>' + MP.code + '</b> · ' + (MP.live ? Math.max(1, ppl.length) + ' rider' + (ppl.length === 1 ? '' : 's') : 'connecting…');
+    if(G.phase !== 'menu') $('roomTag').style.display = 'block';
+  }
+}
+// what we send, ~12 times a second
+function sendState(){
+  if(!MP.ch || !MP.live || !G.bike || (G.phase !== 'ride' && G.phase !== 'crash')) return;
+  const s = G.bike.state, r2 = v => Math.round(v*100)/100, r3 = v => Math.round(v*1000)/1000;
+  const pl = { v:1, id:MP.id, n:myName, c:BIKES.indexOf(G.bike) === 2 ? 1 : 0, w:WORLD.hw ? 1 : 0, x:r2(s.x), y:r2(s.y), z:r2(s.z), h:r3(s.h), l:r3(s.lean), p:r3(s.pitch), st:r3(s.steer), sp:r2(s.v), cr:G.phase === 'crash' ? 1 : 0, e:S.engineOn ? 1 : 0, rpm:Math.round(S.rpm) };
+  try{ const p = MP.ch.send({ type:'broadcast', event:'st', payload:pl }); if(p && p.catch) p.catch(() => {}); }catch(e){}
+}
+function nameTag(name){
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
+  g.fillStyle = 'rgba(10,11,14,.78)'; g.fillRect(0, 8, 256, 48); g.fillStyle = '#2f7dff'; g.fillRect(0, 8, 8, 48);
+  g.font = '600 30px "JetBrains Mono", monospace'; g.fillStyle = '#eceef2'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 132, 33);
+  return new THREE.CanvasTexture(c);
+}
+// a simple seated rider for friends' bikes (one shared material set, no skinning)
+function makeGhostRider(){
+  const g = new THREE.Group(), suit = new THREE.MeshStandardMaterial({ color:0x1d2a4a, roughness:0.55, metalness:0.1 }), dark = new THREE.MeshStandardMaterial({ color:0x15171a, roughness:0.6 }), helm = new THREE.MeshStandardMaterial({ color:0xe8eaee, roughness:0.25, metalness:0.2 });
+  const add = (geo, mat, x, y, z, rx, ry, rz) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx || 0, ry || 0, rz || 0); m.castShadow = true; g.add(m); return m; };
+  add(new THREE.BoxGeometry(0.36, 0.5, 0.24), suit, 0, 1.18, 0.12, -0.75);           // torso, tucked forward
+  add(new THREE.SphereGeometry(0.15, 16, 12), helm, 0, 1.4, -0.12);                   // helmet
+  add(new THREE.BoxGeometry(0.2, 0.06, 0.05), dark, 0, 1.4, -0.27);                   // visor
+  for(const sd of [-1, 1]){
+    add(new THREE.CylinderGeometry(0.05, 0.045, 0.5, 8), suit, sd*0.22, 1.12, -0.18, -1.0, 0, sd*0.25);   // arms to the bars
+    add(new THREE.CylinderGeometry(0.075, 0.06, 0.46, 8), suit, sd*0.2, 0.88, 0.18, -1.2);               // thighs along the tank
+    add(new THREE.CylinderGeometry(0.06, 0.05, 0.42, 8), suit, sd*0.24, 0.62, 0.32, 0.5);                 // shins to the pegs
+  }
+  return g;
+}
+function buildRemotePool(src){
+  for(let i = 0; i < 3; i++){
+    const B = makeBike(src, 10 + i, true); B.root.visible = false;
+    B.rider = makeGhostRider(); B.inner.add(B.rider);
+    B.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map:nameTag(' '), depthTest:false, transparent:true })); B.tag.scale.set(2.2, 0.55, 1); B.tag.position.set(0, 2.0, 0); B.tag.renderOrder = 6; B.root.add(B.tag);
+    B.state.stand = 0; setHeadlight(B, 1);
+    MP.pool.push(B);
+  }
+}
+function onRemote(p){
+  if(!p || p.v !== 1 || typeof p.id !== 'string' || p.id === MP.id || p.id.length > 24) return;
+  const f = (v, d) => { v = Number(v); return Number.isFinite(v) ? v : d; };
+  let r = MP.remotes.get(p.id);
+  if(!r){
+    const B = MP.pool.find(b => !b.taken); if(!B) return;          // room is full here (4 riders)
+    B.taken = true; r = { id:p.id, B, snaps:[], name:'' }; MP.remotes.set(p.id, r); roomUI();
+    toast('', cleanName(p.n) + ' joined the room', 2);
+  }
+  const nm = cleanName(p.n); if(nm !== r.name){ r.name = nm; r.B.tag.material.map.dispose(); r.B.tag.material.map = nameTag(nm); r.B.tag.material.needsUpdate = true; }
+  const red = p.c === 1; if(r.red !== red){ r.red = red; r.B.paint.forEach(([o, blue, rd]) => o.material = red ? rd : blue); }
+  r.snaps.push({ t:performance.now(), x:f(p.x, 0), y:f(p.y, 0), z:f(p.z, 0), h:f(p.h, 0), l:clamp(f(p.l, 0), -1.6, 1.6), p:clamp(f(p.p, 0), -0.5, 1.3), st:f(p.st, 0), sp:f(p.sp, 0), w:p.w ? 1 : 0, cr:p.cr ? 1 : 0 });
+  if(r.snaps.length > 12) r.snaps.shift();
+  r.last = performance.now();
+}
+function dropRemote(id){ const r = MP.remotes.get(id); if(!r) return; r.B.taken = false; r.B.root.visible = false; MP.remotes.delete(id); }
+const angLerp = (a, b, t) => { let d = ((b - a + Math.PI*3) % (Math.PI*2)) - Math.PI; return a + d*t; };
+function remotesStep(dt){
+  const now = performance.now(), show = now - 120;   // render 120 ms behind so movement is smooth
+  for(const [id, r] of MP.remotes){
+    if(now - r.last > 6000){ dropRemote(id); roomUI(); continue; }
+    const sn = r.snaps; if(!sn.length) continue;
+    let a = sn[0], b = sn[sn.length - 1];
+    for(let i = 0; i < sn.length - 1; i++) if(sn[i].t <= show && sn[i+1].t >= show){ a = sn[i]; b = sn[i+1]; break; }
+    let t = b.t > a.t ? clamp((show - a.t)/(b.t - a.t), 0, 1) : 1;
+    const s = r.B.state, B = r.B;
+    s.x = lerp(a.x, b.x, t); s.y = lerp(a.y, b.y, t); s.z = lerp(a.z, b.z, t); s.h = angLerp(a.h, b.h, t);
+    if(show > b.t){ const ex = Math.min(0.25, (show - b.t)/1000); s.x += Math.sin(b.h)*b.sp*ex; s.z += Math.cos(b.h)*b.sp*ex; }
+    s.lean = lerp(a.l, b.l, t); s.pitch = lerp(a.p, b.p, t); s.steer = lerp(a.st, b.st, t); s.v = b.sp;
+    s.wf -= s.v/0.30*dt; s.wr -= s.v/0.33*dt;
+    B.root.visible = (b.w === 1) === WORLD.hw;
+    B.rider.visible = !b.cr;
+    if(B.root.visible){ placeBike(B); }
+  }
+}
+// minimap: the whole loop (or the circuit), you, your friends, and the next bend
+const MM = { cv:null, base:null, key:'', t:0 };
+function mmBounds(pts){ let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; pts.forEach(p => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); }); const pad = Math.max(x1 - x0, z1 - z0)*0.08; return { x0:x0 - pad, x1:x1 + pad, z0:z0 - pad, z1:z1 + pad }; }
+function mmBase(){
+  const hw = WORLD.hw, key = hw ? 'hw' : 'gp'; if(MM.key === key) return; MM.key = key;
+  const pts = hw ? HW.P.filter((p, i) => i % 8 === 0) : CL;
+  const bb = mmBounds(pts), W = 460, sc = (W - 40)/Math.max(bb.x1 - bb.x0, bb.z1 - bb.z0);
+  const ox = (W - (bb.x1 - bb.x0)*sc)/2, oz = (W - (bb.z1 - bb.z0)*sc)/2;
+  MM.map = (x, z) => [ox + (x - bb.x0)*sc, oz + (z - bb.z0)*sc]; MM.sc = sc;
+  const c = document.createElement('canvas'); c.width = c.height = W; const g = c.getContext('2d');
+  g.lineJoin = g.lineCap = 'round';
+  const path = () => { g.beginPath(); pts.forEach((p, i) => { const [x, y] = MM.map(p.x, p.z); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); };
+  g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = 16; path(); g.stroke();
+  g.strokeStyle = '#d9dde2'; g.lineWidth = 9; path(); g.stroke();
+  if(hw){ // bends in orange
+    g.strokeStyle = '#ffb02e'; g.lineWidth = 9; let on = false;
+    HW.P.forEach((p, i) => { if(i % 4) return; const [x, y] = MM.map(p.x, p.z); const bend = Math.abs(p.ks) > 0.3/600; if(bend && !on){ g.beginPath(); g.moveTo(x, y); on = true; } else if(bend) g.lineTo(x, y); else if(on){ g.lineTo(x, y); g.stroke(); on = false; } }); if(on) g.stroke();
+  } else { // the gas station
+    const [sx, sy] = MM.map((PAD.x0 + PAD.x1)/2, (PAD.z0 + PAD.z1)/2); g.fillStyle = '#2f7dff'; g.fillRect(sx - 9, sy - 9, 18, 18); g.fillStyle = '#fff'; g.font = '700 16px ' + MONO; g.textAlign = 'center'; g.fillText('⛽', sx, sy + 6);
+  }
+  MM.base = c;
+}
+function arrow(g, x, y, h, col, r){ g.save(); g.translate(x, y); g.rotate(Math.PI - h); g.fillStyle = col; g.strokeStyle = '#000'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -r); g.lineTo(r*0.7, r*0.75); g.lineTo(0, r*0.35); g.lineTo(-r*0.7, r*0.75); g.closePath(); g.stroke(); g.fill(); g.restore(); }
+function minimapStep(dt){
+  const cv = $('minimap'), on = G.bike && (G.phase === 'ride' || G.phase === 'crash') && G.step >= 7;
+  cv.style.display = on ? 'block' : 'none'; if(!on) return;
+  if(G.step < 9) $('steps').style.display = 'none';
+  MM.t += dt; if(MM.t < 0.066) return; MM.t = 0;
+  mmBase(); const g = cv.getContext('2d'); g.clearRect(0, 0, 460, 460); g.drawImage(MM.base, 0, 0);
+  for(const r of MP.remotes.values()){ if(!r.B.root.visible) continue; const s = r.B.state, [x, y] = MM.map(s.x, s.z); arrow(g, x, y, s.h, '#ff4d6d', 15); g.fillStyle = '#fff'; g.font = '700 18px ' + MONO; g.textAlign = 'center'; g.fillText(r.name, x, y - 20); }
+  const s = G.bike.state, [x, y] = MM.map(s.x, s.z); arrow(g, x, y, s.h, '#36ff6a', 19);
+  // next bend
+  g.font = '700 22px ' + MONO; g.textAlign = 'left';
+  if(WORLD.hw){
+    const q = hwQuery(s.x, s.z), N = HW.P.length; let dist = -1;
+    const dir = Math.cos(s.h - q.h) >= 0 ? 1 : -1;
+    if(Math.abs(HW.P[q.i].ks) > 0.3/600) dist = 0; else for(let k = 1; k < 2500; k++){ const p = HW.P[(q.i + dir*k + N*4) % N]; if(Math.abs(p.ks) > 0.3/600){ dist = k*HW.ds; break; } }
+    g.fillStyle = 'rgba(10,13,17,.8)'; g.fillRect(10, 410, 440, 40);
+    g.fillStyle = dist === 0 ? '#ffb02e' : '#e9eef3'; g.fillText(dist === 0 ? 'IN THE BEND · 600 m radius' : dist > 0 ? 'BEND IN ' + (dist >= 1000 ? (dist/1000).toFixed(1) + ' km' : Math.round(dist/10)*10 + ' m') : '', 22, 438);
+  } else { g.fillStyle = 'rgba(10,13,17,.8)'; g.fillRect(10, 410, 440, 40); g.fillStyle = '#e9eef3'; g.fillText('SHANGHAI CIRCUIT', 22, 438); }
+}
 
 /* ================= highway ================= */
 // a 12 km loop east of the circuit: a 4 km straight, a 4 km rolling straight back, two 600 m banked bends; mountains all round
@@ -614,6 +799,7 @@ function redFor(m){
   }
   return RED.get(m);
 }
+function PAINT_RED_OF(m){ return (m.map && ((m.isMeshPhysicalMaterial && m.clearcoat > 0.5) || m.name === 'Rims')) ? redFor(m) : m; }
 function tuneBikeMaterials(root){
   root.traverse(o => { if(o.isMesh && /^(Main_Decals|Main_Decals_-_Plastics)$/.test(o.material.name)) o.material = paintFor(o.material); });
   const seen = new Set();
@@ -698,7 +884,7 @@ function oilStep(B, dt){
   // tilt angle -> slope; x is the bike's right, so fluid running left raises the left side
   setOilSurface(o, Math.tan(clamp(o.tx, -0.7, 0.7)), Math.tan(clamp(o.tz, -0.7, 0.7)));
 }
-function makeBike(src, idx){
+function makeBike(src, idx, remote){
   const B = { idx };
   B.root = new THREE.Group();
   B.lean = new THREE.Group(); B.root.add(B.lean);
@@ -756,7 +942,8 @@ function makeBike(src, idx){
   // headlight beam (one light, only on the bike you ride)
   makeReservoir(B);
   B.state = { x:0, z:0, y:0, h:0, v:0, lean:0, leanV:0, pitch:0, pitchV:0, dive:0, steer:0, wf:0, wr:0, stand:1, standLean:6.5*DEG };
-  BIKES.push(B); scene.add(B.root);
+  if(remote){ B.remote = true; B.paint = meshes.map(o => [o, o.material, PAINT_RED_OF(o.material)]); } else BIKES.push(B);
+  scene.add(B.root);
   return B;
 }
 const LID_MAT = new THREE.MeshStandardMaterial({color:0x15171a, metalness:0.7, roughness:0.3});
@@ -1712,6 +1899,7 @@ function boot(){
     placeBike(B); B.root.updateMatrixWorld(true); oilStep(B, 0); for(let k = 0; k < 120; k++) oilStep(B, 0.03);
   }
   setupRider(got.rider);
+  buildRemotePool(src);
   if(HD){
     got.track.scene.traverse(o => { if(o.isMesh){ const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if(m.map && !m.normalMap && m.isMeshStandardMaterial){ const nt = normalFromTexture(m.map, 3.0); if(nt){ m.normalMap = nt; m.normalScale = new THREE.Vector2(0.8, 0.8); m.needsUpdate = true; } } }); } });
     const done = new Set();
@@ -1735,12 +1923,24 @@ function boot(){
 function start(){
   $('menu').style.display = 'none';
   if(!AC) initAudio(); else if(AC.state === 'suspended') AC.resume();
-  G.phase = 'foot'; $('steps').style.display = 'block'; setStep(0); $('dot').style.display = 'block';
-  $('hint').style.display = 'block'; $('hint').innerHTML = 'Click to look around · <kbd>WASD</kbd> walk · pick an R1 and press <kbd>E</kbd>';
+  G.phase = 'foot'; $('steps').style.display = 'block'; setStep(0); if(MP.code){ $('roomTag').style.display = 'block'; roomUI(); } $('dot').style.display = 'block';
+  $('hint').style.top = MP.code ? '60px' : '16px'; $('hint').style.display = 'block'; $('hint').innerHTML = 'Click to look around · <kbd>WASD</kbd> walk · pick an R1 and press <kbd>E</kbd>';
   setTimeout(() => { $('hint').style.display = 'none'; }, 9000);
   renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock();
 }
 $('startBtn').addEventListener('click', start);
+$('nick').value = myName;
+['nick', 'joinCode'].forEach(id => { const el = $(id); el.addEventListener('keydown', e => { e.stopPropagation(); if(e.key === 'Enter' && id === 'joinCode') $('joinRoom').click(); }); el.addEventListener('keyup', e => e.stopPropagation()); });
+$('nick').addEventListener('change', saveName);
+$('mkRoom').addEventListener('click', () => { joinRoom(newCode()); });
+$('joinRoom').addEventListener('click', () => joinRoom($('joinCode').value));
+$('mpShare').addEventListener('click', () => {
+  const url = location.origin + '/moto' + (HD ? '-hd' : '') + '?room=' + MP.code, txt = 'Ride with me in Dust Yard Moto — room ' + MP.code;
+  if(navigator.share) navigator.share({ title:'Dust Yard Moto', text:txt, url }).catch(() => {});
+  else { try{ navigator.clipboard.writeText(txt + ' ' + url); $('mpShare').textContent = 'COPIED'; setTimeout(() => $('mpShare').textContent = 'SHARE', 1500); }catch(e){} }
+});
+{ const q = new URLSearchParams(location.search).get('room'); if(q){ $('joinCode').value = q.toUpperCase(); joinRoom(q); } }
+addEventListener('pagehide', () => leaveRoom());
 if(HD){ $('subline').textContent = 'HD · volumetric clouds · sky GI · normal maps · instanced grass · 4K shadows'; $('gfxLink').textContent = '← standard graphics (faster)'; $('gfxLink').href = '/moto'; document.querySelector('#menu h1').innerHTML = 'DUST YARD <span>MOTO HD</span>'; }
 
 /* ================= per-frame ================= */
@@ -1915,6 +2115,8 @@ function frame(){
   if(FIXED_DT) dt = FIXED_DT;
   G.t += dt;
   padPoll(dt);
+  MP.sendT += dt; if(MP.sendT > 0.08){ MP.sendT = 0; sendState(); }
+  remotesStep(dt);
   if(G.phase === 'foot') footStep(dt);
   else if(G.phase === 'mount') mountStep(dt);
   else if(G.phase === 'ride'){ rideStep(dt); }
@@ -1933,6 +2135,7 @@ function frame(){
   sun.target.position.set(Math.round(cx), Math.round(camera.position.y - 1.6), Math.round(cz)); sun.position.copy(sun.target.position).addScaledVector(SUNDIR, 300);
   sky.position.copy(camera.position);
   if(HD){ skyMat.uniforms.time.value = G.t; skyMat.uniforms.cam.value.copy(camera.position); if(GRASS.time) GRASS.time.value = G.t; }
+  minimapStep(dt);
   if(toastT > 0){ toastT -= dt; if(toastT <= 0) $('toast').style.display = 'none'; }
   if(sfx.ready) sfx.update(dt);
   renderer.render(scene, camera);
