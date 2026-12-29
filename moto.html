@@ -1,0 +1,1443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Dust Yard Moto · R1</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#0b0d10;color:#e9eef3;font-family:'Saira Condensed',system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%}
+#visor{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse 78% 70% at 50% 46%,transparent 62%,rgba(0,0,0,.55) 88%,rgba(0,0,0,.9) 100%);opacity:0;transition:opacity .6s}
+#visor.on{opacity:1}
+.panel{position:fixed;background:rgba(10,13,17,.72);border:1px solid rgba(255,255,255,.08);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border-radius:10px}
+#steps{right:16px;top:16px;width:290px;padding:12px 14px;display:none}
+#steps h3{font-size:13px;letter-spacing:.18em;color:#7f8b96;font-weight:700;margin-bottom:8px}
+#steps ol{list-style:none}
+#steps li{font-size:17px;line-height:1.25;padding:5px 0 5px 26px;position:relative;color:#5d6770}
+#steps li:before{content:'';position:absolute;left:4px;top:10px;width:10px;height:10px;border-radius:50%;border:2px solid #3a434b}
+#steps li.now{color:#fff}
+#steps li.now:before{border-color:#2f7dff;background:#2f7dff;box-shadow:0 0 10px #2f7dff}
+#steps li.done{color:#6f8f78;text-decoration:line-through;text-decoration-color:rgba(111,143,120,.5)}
+#steps li.done:before{border-color:#3fa45f;background:#3fa45f}
+kbd{font-family:'JetBrains Mono',monospace;font-size:12px;background:#1d2329;border:1px solid #39424b;border-bottom-width:2px;border-radius:4px;padding:0 5px;color:#fff;margin:0 2px}
+#prompt{left:50%;bottom:9%;transform:translateX(-50%);padding:10px 18px;font-size:21px;display:none;text-align:center;white-space:nowrap}
+#prompt small{display:block;font-size:13px;color:#8f9aa4;letter-spacing:.04em}
+#pump{left:50%;top:14%;transform:translateX(-50%);padding:10px 18px;display:none;font-family:'JetBrains Mono',monospace;text-align:center}
+#pump .l{font-size:34px;color:#7dff9a;text-shadow:0 0 12px rgba(125,255,154,.5)}
+#pump .p{font-size:16px;color:#c6ffd2}
+#pump .bar{height:6px;background:#1c2a20;border-radius:3px;margin-top:8px;overflow:hidden}
+#pump .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3fa45f,#7dff9a)}
+#dashMirror{position:fixed;left:16px;bottom:16px;width:300px;height:150px;border-radius:10px;border:1px solid rgba(255,255,255,.1);box-shadow:0 10px 30px rgba(0,0,0,.6);display:none;background:#000}
+#hint{left:16px;top:16px;padding:8px 12px;font-size:14px;color:#9aa5af;display:none;max-width:420px}
+#toast{left:50%;top:40%;transform:translate(-50%,-50%);padding:14px 26px;font-size:28px;font-weight:800;letter-spacing:.06em;display:none;text-align:center}
+#toast small{display:block;font-size:15px;font-weight:500;color:#9aa5af;letter-spacing:.02em}
+#dot{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:rgba(255,255,255,.75);box-shadow:0 0 0 1px rgba(0,0,0,.5);display:none;pointer-events:none}
+#menu{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 30% 20%,#18324f 0%,#0b0d10 60%);z-index:5}
+#menu .card{width:min(560px,92vw);padding:28px 30px}
+#menu h1{font-size:54px;line-height:.9;font-weight:800;letter-spacing:.02em}
+#menu h1 span{color:#2f7dff}
+#menu .sub{color:#8f9aa4;font-size:17px;margin:6px 0 18px}
+#menu .keys{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:16px;color:#c4ccd3;margin-bottom:18px}
+#menu .keys b{font-family:'JetBrains Mono',monospace;font-size:13px;color:#fff;font-weight:700;white-space:nowrap}
+#loadWrap{height:8px;background:#1b2128;border-radius:4px;overflow:hidden;margin-bottom:8px}
+#loadBar{height:100%;width:0;background:linear-gradient(90deg,#2f7dff,#7fb2ff);transition:width .2s}
+#loadTxt{font-family:'JetBrains Mono',monospace;font-size:12px;color:#7f8b96;margin-bottom:16px;min-height:16px}
+#startBtn{width:100%;padding:14px;font:800 22px 'Saira Condensed',sans-serif;letter-spacing:.12em;color:#fff;background:#2f7dff;border:0;border-radius:8px;cursor:pointer}
+#startBtn:disabled{background:#28323c;color:#66717b;cursor:default}
+#menu a{color:#7fb2ff;font-size:15px;display:inline-block;margin-top:12px;text-decoration:none}
+#err{position:fixed;left:8px;bottom:8px;color:#ff8a8a;font:12px monospace;z-index:9;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="visor"></div>
+<div id="dot"></div>
+<div id="hint" class="panel"></div>
+<div id="steps" class="panel"><h3>BEFORE YOU RIDE</h3><ol id="stepList"></ol></div>
+<div id="prompt" class="panel"></div>
+<div id="pump" class="panel"><div class="l" id="pumpL">0.00 L</div><div class="p" id="pumpP">0.00 ₺ · 95 OCTANE</div><div class="bar"><i id="pumpBar"></i></div></div>
+<div id="toast" class="panel"></div>
+<div id="menu"><div class="card panel">
+  <h1>DUST YARD <span>MOTO</span></h1>
+  <div class="sub">Yamaha R1 · Shanghai circuit · first person</div>
+  <div class="keys">
+    <b>WASD / mouse</b><span>walk and look (click to lock the mouse)</span>
+    <b>E</b><span>get on the bike · shift up while riding</span>
+    <b>F · G · K · R</b><span>fuel cap · nozzle · ignition key · starter</span>
+    <b>W / S / Space</b><span>throttle · front brake · rear brake</span>
+    <b>A / D</b><span>lean left / right</span>
+    <b>E / Q</b><span>gear up / down (quickshifter)</span>
+    <b>Shift</b><span>clutch (auto clutch on, C to switch)</span>
+    <b>V · H · T · P</b><span>camera · dash view · traction control · back to the station</span>
+  </div>
+  <div id="loadWrap"><div id="loadBar"></div></div>
+  <div id="loadTxt">Loading…</div>
+  <button id="startBtn" disabled>START</button>
+  <a href="/">← Dust Yard</a>
+</div></div>
+<canvas id="dashMirror" width="512" height="256"></canvas>
+<div id="err"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+(function(){
+'use strict';
+const $ = id => document.getElementById(id);
+addEventListener('error', e => { $('err').textContent = 'ERR: ' + (e.message || e) + ' @' + (e.lineno || ''); });
+const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
+const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const lerp = (a,b,t) => a + (b-a)*t;
+const smooth = t => { t = clamp(t,0,1); return t*t*(3-2*t); };
+const DEG = Math.PI/180;
+const store = { get(k,d){ try{ const v = localStorage.getItem('dym.'+k); return v==null ? d : JSON.parse(v); }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem('dym.'+k, JSON.stringify(v)); }catch(e){} } };
+
+/* ================= renderer, scene, sky ================= */
+const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.75));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+$('stage').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const HORIZON = 0xcdd6de;
+scene.fog = new THREE.Fog(HORIZON, 260, 1700);
+const camera = new THREE.PerspectiveCamera(74, 1, 0.03, 4000);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+function resize(){ renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+const hemi = new THREE.HemisphereLight(0xdfe8f2, 0x5a5444, 0.55); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff0d8, 2.1); sun.position.set(140, 230, 60); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, {left:-22, right:22, top:22, bottom:-22, near:1, far:600}); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
+scene.add(sun); scene.add(sun.target);
+const SUNDIR = sun.position.clone().normalize();
+const skyMat = new THREE.ShaderMaterial({
+  side:THREE.BackSide, depthWrite:false, fog:false,
+  uniforms:{ top:{value:new THREE.Color(0x3f78bd)}, hor:{value:new THREE.Color(HORIZON)}, sd:{value:SUNDIR} },
+  vertexShader:'varying vec3 vp; void main(){ vp = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  fragmentShader:'uniform vec3 top; uniform vec3 hor; uniform vec3 sd; varying vec3 vp; void main(){ float h = clamp(vp.y,0.0,1.0); vec3 c = mix(hor, top, pow(h,0.5)); float s = max(dot(normalize(vp), sd),0.0); c += vec3(1.0,0.9,0.7)*(pow(s,600.0)*4.0 + pow(s,12.0)*0.18); if(vp.y<0.0) c = mix(hor, vec3(0.42,0.44,0.38), clamp(-vp.y*3.0,0.0,1.0)); gl_FragColor = vec4(c,1.0); }'
+});
+const sky = new THREE.Mesh(new THREE.SphereGeometry(3500, 32, 16), skyMat); scene.add(sky);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.MeshLambertMaterial({color:0x5f6b48}));
+ground.rotation.x = -Math.PI/2; ground.position.y = -3.7; ground.receiveShadow = true; scene.add(ground);
+// reflections for paint and metal: the sky rendered into a small cube map (plain 8-bit, works everywhere)
+(function(){
+  const es = new THREE.Scene();
+  const m2 = skyMat.clone(); m2.uniforms.sd.value = SUNDIR;
+  es.add(new THREE.Mesh(new THREE.SphereGeometry(40, 32, 16), m2));
+  const g = new THREE.Mesh(new THREE.CircleGeometry(38, 32), new THREE.MeshBasicMaterial({color:0x3b3f3a})); g.rotation.x = -Math.PI/2; g.position.y = -6; es.add(g);
+  const rt = new THREE.WebGLCubeRenderTarget(128, { generateMipmaps:true, minFilter:THREE.LinearMipmapLinearFilter, encoding:THREE.sRGBEncoding });
+  const cc = new THREE.CubeCamera(0.1, 100, rt); es.add(cc); cc.update(renderer, es);
+  scene.environment = rt.texture;
+})();
+
+/* ================= loading ================= */
+const LOAD = { files:{}, onDone:null };
+function loadUpdate(){
+  let l = 0, t = 0; for(const k in LOAD.files){ const f = LOAD.files[k]; l += f.l; t += f.t || f.guess; }
+  $('loadBar').style.width = (t ? Math.min(100, l/t*100) : 0) + '%';
+  $('loadTxt').textContent = (l/1048576).toFixed(1) + ' / ' + (t/1048576).toFixed(1) + ' MB';
+}
+const GUESS = { 'models/moto/station.glb':14.1e6, 'models/moto/r1.glb':10.2e6, 'models/moto/rider.glb':2.5e6, 'models/f1/track.glb':4.7e6, 'models/f1/track_height.bin':1.5e6, 'models/f1/track_meta.json':36e3 };
+{ const FL = THREE.FileLoader.prototype.load;
+  THREE.FileLoader.prototype.load = function(url, onLoad, onProgress, onError){
+    const f = LOAD.files[url] || (LOAD.files[url] = { l:0, t:0, guess:GUESS[url] || 1e5 }); loadUpdate();
+    return FL.call(this, url,
+      r => { if(f.t) f.l = f.t; else f.l = f.t = f.guess; loadUpdate(); if(onLoad) onLoad(r); },
+      e => { if(e && e.lengthComputable) f.t = e.total; if(e) f.l = e.loaded; loadUpdate(); if(onProgress) onProgress(e); },
+      e => { loadUpdate(); if(onError) onError(e); }); }; }
+const loader = new THREE.GLTFLoader();
+const fileLoader = new THREE.FileLoader();
+const got = {}; let need = 6, have = 0;
+function fail(what){ $('loadTxt').textContent = "Couldn't load the " + what + '. Check your connection and reload.'; }
+function gotOne(k, v){ got[k] = v; have++; if(have === need) boot(); }
+fileLoader.setResponseType('json'); fileLoader.load('models/f1/track_meta.json', j => gotOne('meta', j), undefined, () => fail('track data'));
+{ const fl2 = new THREE.FileLoader(); fl2.setResponseType('arraybuffer'); fl2.load('models/f1/track_height.bin', b => gotOne('hbin', b), undefined, () => fail('track data')); }
+loader.load('models/f1/track.glb', g => gotOne('track', g), undefined, () => fail('circuit'));
+loader.load('models/moto/station.glb', g => gotOne('station', g), undefined, () => fail('gas station'));
+loader.load('models/moto/r1.glb', g => gotOne('r1', g), undefined, () => fail('R1'));
+loader.load('models/moto/rider.glb', g => gotOne('rider', g), undefined, () => fail('rider'));
+
+/* ================= track + world height ================= */
+let TD = null, HQ = null, DIST = null, ROADMASK = null, CL = null;
+function cellIndex(x, z){ const i = Math.floor((x - TD.x0)/TD.cell), j = Math.floor((z - TD.z0)/TD.cell); return [clamp(i,0,TD.w-1), clamp(j,0,TD.h-1)]; }
+function heightAt(x, z){
+  const fx = (x - TD.x0)/TD.cell - 0.5, fz = (z - TD.z0)/TD.cell - 0.5;
+  const i = clamp(Math.floor(fx), 0, TD.w-2), j = clamp(Math.floor(fz), 0, TD.h-2), tx = clamp(fx - i, 0, 1), tz = clamp(fz - j, 0, 1);
+  const h = (a, b) => HQ[b*TD.w + a]*TD.hStep + TD.hOffset;
+  return lerp(lerp(h(i,j), h(i+1,j), tx), lerp(h(i,j+1), h(i+1,j+1), tx), tz);
+}
+function distAt(x, z){ const [i,j] = cellIndex(x, z); return DIST[j*TD.w + i]; }
+// the station pad (flat) and the short road that joins it to the main straight
+// it sits on the flat infield between turns 4 and 6, opening west toward the circuit
+const PAD = { x0:135, x1:245, z0:-14, z1:90, y:-2.98 };
+const CONN = { z:42, hw:3.8, x0:84, x1:135 };
+let CONN_H0 = -3.3;
+function connY(x){ return lerp(CONN_H0, PAD.y, smooth((x - CONN.x0)/(CONN.x1 - CONN.x0))); }
+const inPad = (x, z) => x > PAD.x0 && x < PAD.x1 && z > PAD.z0 && z < PAD.z1;
+const inConn = (x, z) => Math.abs(z - CONN.z) < CONN.hw && x > CONN.x0 && x <= CONN.x1;
+function groundY(x, z){
+  if(inPad(x, z)) return PAD.y;
+  if(inConn(x, z)) return connY(x);
+  return heightAt(x, z);
+}
+// grip and rolling drag of whatever is under the tyres
+function surfaceAt(x, z){
+  if(inPad(x, z) || inConn(x, z)) return SURF.asphalt;
+  const [i,j] = cellIndex(x, z);
+  if(DIST[j*TD.w + i] <= 7 || (ROADMASK && ROADMASK[j*TD.w + i])) return SURF.track;
+  return SURF.grass;
+}
+const SURF = { track:{mu:1.18, crr:0.014, bump:0.2, name:'track'}, asphalt:{mu:1.0, crr:0.016, bump:0.35, name:'asphalt'}, grass:{mu:0.52, crr:0.07, bump:1.6, name:'grass'} };
+
+/* ================= station ================= */
+// fences and barriers of the infield service roads would stick up through the forecourt: cut them out
+function cutTrack(root){
+  root.updateMatrixWorld(true);
+  const v = new V3(), c = new V3();
+  root.traverse(o => {
+    if(!o.isMesh) return;
+    const geo = o.geometry, pos = geo.attributes.position, idx = geo.index ? geo.index.array : null, n = idx ? idx.length : pos.count;
+    const keep = []; let cut = 0;
+    for(let t = 0; t < n; t += 3){
+      c.set(0,0,0); for(let k = 0; k < 3; k++){ v.fromBufferAttribute(pos, idx ? idx[t+k] : t+k).applyMatrix4(o.matrixWorld); c.add(v); } c.multiplyScalar(1/3);
+      const hit = (c.x > PAD.x0 - 0.5 && c.x < PAD.x1 + 0.5 && c.z > PAD.z0 - 0.5 && c.z < PAD.z1 + 0.5 && c.y > PAD.y - 0.35) ||
+                  (Math.abs(c.z - CONN.z) < CONN.hw + 0.6 && c.x > CONN.x0 + 4 && c.x < CONN.x1 && c.y > connY(c.x) + 0.04);
+      if(hit) cut++; else if(idx) keep.push(idx[t], idx[t+1], idx[t+2]); else keep.push(t, t+1, t+2);
+    }
+    if(cut) geo.setIndex(new THREE.BufferAttribute(new (pos.count > 65535 ? Uint32Array : Uint16Array)(keep), 1));
+  });
+}
+// model space: floor at y=0, forecourt open toward +z and -x (west and south here)
+const ST = { ox:108, oz:73 };
+const stWorld = (mx, my, mz, out) => (out || new V3()).set(ST.ox + mx, PAD.y + my, ST.oz + mz);
+// pumps on the inner island (model x of each dispenser); its north face is at model z -16.36
+const PUMPS_MX = [59.05, 67.7, 77.3];
+const PUMP_FACE_MZ = -16.36;
+const BOXES = []; // world-space obstacles {x0,x1,z0,z1}
+function addBoxModel(mx0, mx1, mz0, mz1){ const a = stWorld(mx0,0,mz0), b = stWorld(mx1,0,mz1); BOXES.push({x0:Math.min(a.x,b.x), x1:Math.max(a.x,b.x), z0:Math.min(a.z,b.z), z1:Math.max(a.z,b.z)}); }
+addBoxModel(112, 127.6, -83.2, -8);    // shop, west wing
+addBoxModel(52, 127.6, -83.2, -67.4);  // shop, south wing
+addBoxModel(53, 83.6, -39.6, -35.4);   // outer pump island
+addBoxModel(53, 83.6, -19.2, -15.1);   // inner pump island (bikes park against its curb)
+addBoxModel(42, 45.2, -42, -13);       // price sign
+function setupStation(g){
+  const root = g.scene;
+  root.updateMatrixWorld(true);
+  const kill = [];
+  const inv = new THREE.Matrix4(), v = new V3(), c = new V3();
+  root.traverse(o => {
+    if(!o.isMesh) return;
+    if(/^Rectangle001/.test(o.name)){ kill.push(o); return; }  // its own 170 m slab — we lay our own forecourt
+    o.castShadow = true; o.receiveShadow = true;
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    ms.forEach(m => { if(m.isMeshStandardMaterial){ m.roughness = Math.min(m.roughness, 0.75); m.metalness = 0; m.envMapIntensity = 0.6; } });
+    // cut the nozzle out of each holster we use, so the one in the hand is the only one
+    const geo = o.geometry, pos = geo.attributes.position;
+    const idx = geo.index ? geo.index.array : null, n = idx ? idx.length : pos.count;
+    const keep = []; let cut = 0;
+    for(let t = 0; t < n; t += 3){
+      c.set(0,0,0);
+      for(let k = 0; k < 3; k++){ const vi = idx ? idx[t+k] : t+k; v.fromBufferAttribute(pos, vi).applyMatrix4(o.matrixWorld); c.add(v); }
+      c.multiplyScalar(1/3);
+      let inHolster = false;
+      if(c.z > PUMP_FACE_MZ + 0.012 && c.z < -15.85 && c.y > 0.28 && c.y < 1.62)
+        for(const px of PUMPS_MX){ if(Math.abs(c.x - (px - 0.7)) < 0.3){ inHolster = true; break; } }
+      if(inHolster) cut++; else if(idx) keep.push(idx[t], idx[t+1], idx[t+2]); else keep.push(t, t+1, t+2);
+    }
+    if(cut) geo.setIndex(new THREE.BufferAttribute(new (pos.count > 65535 ? Uint32Array : Uint16Array)(keep), 1));
+  });
+  kill.forEach(o => o.parent.remove(o));
+  const grp = new THREE.Group(); grp.add(root);
+  grp.position.set(ST.ox, PAD.y, ST.oz);
+  scene.add(grp);
+  // forecourt slab: asphalt with a bit of texture, and a skirt down to the grass
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c2 = cv.getContext('2d');
+  c2.fillStyle = '#3c3e41'; c2.fillRect(0,0,256,256);
+  for(let i = 0; i < 9000; i++){ const g2 = 40 + Math.random()*40|0; c2.fillStyle = 'rgba('+g2+','+g2+','+(g2+3)+','+(0.25+Math.random()*0.35)+')'; c2.fillRect(Math.random()*256, Math.random()*256, 1+Math.random()*2, 1+Math.random()*2); }
+  for(let i = 0; i < 14; i++){ c2.fillStyle = 'rgba(20,20,22,'+(0.06+Math.random()*0.08)+')'; c2.beginPath(); c2.ellipse(Math.random()*256, Math.random()*256, 10+Math.random()*40, 6+Math.random()*20, Math.random()*3, 0, 7); c2.fill(); }
+  const tex = new THREE.CanvasTexture(cv); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(26, 26); tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); tex.encoding = THREE.sRGBEncoding;
+  const am = new THREE.MeshStandardMaterial({map:tex, roughness:0.92, metalness:0, envMapIntensity:0.3});
+  const W = PAD.x1 - PAD.x0, D = PAD.z1 - PAD.z0;
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(W, 2.6, D), [new THREE.MeshLambertMaterial({color:0x55524b}), new THREE.MeshLambertMaterial({color:0x55524b}), am, am, new THREE.MeshLambertMaterial({color:0x55524b}), new THREE.MeshLambertMaterial({color:0x55524b})]);
+  slab.position.set((PAD.x0+PAD.x1)/2, PAD.y - 1.3, (PAD.z0+PAD.z1)/2); slab.receiveShadow = true; scene.add(slab);
+  // painted bays and lines
+  const lineM = new THREE.MeshBasicMaterial({color:0xd8d8d0, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2});
+  const addLine = (x, z, w, d) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), lineM); m.rotation.x = -Math.PI/2; m.position.set(x, PAD.y + 0.004, z); scene.add(m); };
+  for(let k = 0; k < 5; k++){ const a = stWorld(96 + k*6, 0, -2); addLine(a.x, a.z, 0.15, 8); }
+  addLine(PAD.x0 + 1.2, (PAD.z0 + PAD.z1)/2, 0.15, PAD.z1 - PAD.z0 - 4);
+  // access road out to the circuit
+  const pts = [], uv = [], N = 30;
+  for(let i = 0; i <= N; i++){ const x = lerp(CONN.x0, CONN.x1 + 0.5, i/N), y = (i === N ? PAD.y : connY(x)) + 0.03; pts.push(x, y, CONN.z + CONN.hw, x, y, CONN.z - CONN.hw); uv.push(x/6, 0, x/6, 1.2); }
+  const idx = []; for(let i = 0; i < N; i++){ const a = i*2; idx.push(a, a+1, a+2, a+1, a+3, a+2); }
+  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); rg.setIndex(idx); rg.computeVertexNormals();
+  const rtex = tex.clone(); rtex.needsUpdate = true; rtex.repeat.set(1, 1);
+  const road = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({map:rtex, roughness:0.9, envMapIntensity:0.3})); road.receiveShadow = true; scene.add(road);
+}
+
+/* ================= the bike ================= */
+// R1 model space: metres, y up, nose toward -z, contact patches at y=0.
+const FW = new V3(0, 0.32, -0.75), RW = new V3(0, 0.345, 0.75), HEAD = new V3(0, 0.95, -0.50);
+const STEER_AXIS = FW.clone().sub(HEAD).normalize().negate();  // up the steering head (rake)
+const GRIP_R = new V3(0.285, 0.925, -0.40), GRIP_L = new V3(-0.285, 0.925, -0.40);
+const PEG_R = new V3(0.25, 0.44, 0.345), PEG_L = new V3(-0.25, 0.44, 0.345);
+const STEER_PARTS = /Front_Forks_and_Handle_Bars|Front_Fender|Front_Wheel|Clutch_Lever|Front_Brake|Throttle|Hazards|Highbeam|Horn_Switch|Indicator_Switch|Lights_Switches|Modes_|Menu_Select|Killswitch/;
+const FWHEEL = /Front_Wheel/, RWHEEL = /Rear_Wheel/;
+const WB = 1.405;
+function tuneBikeMaterials(root){
+  const seen = new Set();
+  root.traverse(o => {
+    if(!o.isMesh) return; o.castShadow = true; o.receiveShadow = true;
+    const m = o.material; if(seen.has(m)) return; seen.add(m);
+    const n = m.name || '';
+    if(m.map) m.map.anisotropy = 8;
+    m.envMapIntensity = 1;
+    if(/^Main_Decals$|Plastics/.test(n)){ m.roughness = 0.22; m.metalness = 0.15; m.envMapIntensity = 1.4; }
+    else if(/Aluminum/.test(n)){ m.metalness = 0.85; m.roughness = 0.32; }
+    else if(n === 'Forks'){ m.metalness = 1; m.roughness = 0.14; m.color.setHex(0xd9c27a); }   // gold fork tubes
+    else if(/Brake_Discs|Sprocket|Chain|Bolts/.test(n)){ m.metalness = 0.8; m.roughness = 0.38; }
+    else if(/Exhaust|Muffler/.test(n)){ m.metalness = 0.65; m.roughness = 0.35; }
+    else if(/Tire/.test(n)){ m.roughness = 0.92; m.envMapIntensity = 0.4; }
+    else if(n === 'Seats'){ m.roughness = 0.75; }
+    else if(n === 'Windshield'){ m.transparent = true; m.opacity = 0.32; m.color.setHex(0x9aa7b2); m.roughness = 0.05; m.metalness = 0; m.envMapIntensity = 1.6; m.depthWrite = false; }
+    else if(n === 'Glass'){ m.transparent = true; m.opacity = 0.28; m.roughness = 0.04; m.envMapIntensity = 1.6; m.depthWrite = false; }
+    else if(n === 'Taillight_Glass'){ m.transparent = true; m.opacity = 0.6; m.roughness = 0.1; }
+    else if(/Rims|Mechanicals$/.test(n)){ m.roughness = 0.45; m.metalness = 0.25; }
+  });
+}
+const BIKES = [];
+function makeBike(src, idx){
+  const B = { idx };
+  B.root = new THREE.Group();
+  B.lean = new THREE.Group(); B.root.add(B.lean);
+  B.pitchPivot = new THREE.Group(); B.lean.add(B.pitchPivot);
+  B.inner = new THREE.Group(); B.pitchPivot.add(B.inner);
+  const m = src.clone(true); B.inner.add(m); B.model = m;
+  B.root.updateMatrixWorld(true);
+  const meshes = []; m.traverse(o => { if(o.isMesh) meshes.push(o); });
+  B.meshes = meshes;
+  // own copies of the lamp and dash materials (they light up per bike)
+  const own = {};
+  meshes.forEach(o => { const n = o.material.name; if(/^(Headlights|DRLs|Taillight|Lights_-_Plastic|Headlight_Reflectors|Display)$/.test(n)){ if(!own[n]) own[n] = o.material.clone(); o.material = own[n]; } });
+  B.mat = own;
+  ['Headlights','DRLs','Taillight','Headlight_Reflectors'].forEach(n => { if(own[n]){ own[n].emissive = new THREE.Color(n === 'Taillight' ? 0xff1a10 : 0xffffff); own[n].emissiveIntensity = 0; } });
+  if(own.Display){ own.Display.emissiveIntensity = 0; own.Display.color.setHex(0x050607); }
+  // pivots
+  const pivot = (parent, at) => { const p = new THREE.Group(); p.position.copy(at); parent.add(p); const q = new THREE.Group(); q.position.copy(at).negate(); p.add(q); p.userData.inner = q; return p; };
+  B.steer = pivot(B.inner, HEAD); const si = B.steer.userData.inner;
+  B.fw = pivot(si, FW); B.rw = pivot(B.inner, RW);
+  meshes.forEach(o => {
+    if(FWHEEL.test(o.name)) B.fw.userData.inner.attach(o);
+    else if(STEER_PARTS.test(o.name)) si.attach(o);
+    else if(RWHEEL.test(o.name)) B.rw.userData.inner.attach(o);
+  });
+  const byName = re => meshes.find(o => re.test(o.name));
+  // side stand: folded along the frame; swings down to the left when parked
+  const ks = byName(/Kick_Stand/); B.stand = pivot(B.inner, new V3(-0.16, 0.31, 0.12)); if(ks) B.stand.userData.inner.attach(ks);
+  // levers on the bars
+  const bl = meshes.filter(o => /Front_Brake_Lever|Front_Brake_Actuator/.test(o.name)), cl = byName(/Clutch_Lever/);
+  B.brakeLever = pivot(si, new V3(0.19, 0.93, -0.52)); bl.forEach(o => B.brakeLever.userData.inner.attach(o));
+  B.clutchLever = pivot(si, new V3(-0.19, 0.93, -0.50)); if(cl) B.clutchLever.userData.inner.attach(cl);
+  const thr = byName(/Throttle/); B.throttle = pivot(si, GRIP_R); if(thr) B.throttle.userData.inner.attach(thr);
+  const gl = meshes.filter(o => /Gear_Lever/.test(o.name)); B.gearLever = pivot(B.inner, new V3(-0.2, 0.36, 0.06)); gl.forEach(o => B.gearLever.userData.inner.attach(o));
+  // the ignition key mesh: we keep our own copy that moves between hand, fuel cap and ignition
+  const key = byName(/_Key_/); if(key){ key.visible = false; B.keyGeo = key; }
+  // grip / peg markers (world positions follow the steering)
+  B.gripR = new THREE.Object3D(); B.gripR.position.copy(GRIP_R); si.add(B.gripR);
+  B.gripL = new THREE.Object3D(); B.gripL.position.copy(GRIP_L); si.add(B.gripL);
+  B.pegR = new THREE.Object3D(); B.pegR.position.copy(PEG_R); B.inner.add(B.pegR);
+  B.pegL = new THREE.Object3D(); B.pegL.position.copy(PEG_L); B.inner.add(B.pegL);
+  // fuel cap: find the tank top under the cap emblem and hinge a lid there
+  const rc = new THREE.Raycaster(new V3(0, 2, -0.03), new V3(0, -1, 0)); B.root.updateMatrixWorld(true);
+  const hit = rc.intersectObjects(meshes.filter(o => /Body|Fuel_Cap/.test(o.name)), false)[0];
+  const capY = hit ? hit.point.y : 1.06;
+  B.capAt = new V3(0, capY, -0.03);
+  B.capHinge = new THREE.Group(); B.capHinge.position.set(0, capY + 0.004, -0.03 - 0.045); B.inner.add(B.capHinge);
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.041, 0.043, 0.01, 28), LID_MAT); lid.position.set(0, 0.006, 0.045); B.capHinge.add(lid);
+  const lock = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.004, 14), LOCK_MAT); lock.position.set(0, 0.013, 0.07); B.capHinge.add(lock);
+  B.capLock = lock;
+  const neck = new THREE.Mesh(new THREE.CircleGeometry(0.03, 20), NECK_MAT); neck.rotation.x = -Math.PI/2; neck.position.set(0, capY + 0.002, -0.03); B.inner.add(neck);
+  // TFT dash: a canvas laid over the model's display
+  B.dash = makeDash(); B.dash.mesh.position.set(0, 1.006, -0.618);
+  B.inner.add(B.dash.mesh); B.dash.mesh.lookAt(new V3(0, 1.42, 0.08)); // faces the rider's eyes (local == world here)
+  // headlight beam (one light, only on the bike you ride)
+  B.state = { x:0, z:0, y:0, h:0, v:0, lean:0, leanV:0, pitch:0, pitchV:0, dive:0, steer:0, wf:0, wr:0, stand:1, standLean:6.5*DEG };
+  BIKES.push(B); scene.add(B.root);
+  return B;
+}
+const LID_MAT = new THREE.MeshStandardMaterial({color:0x15171a, metalness:0.7, roughness:0.3});
+const LOCK_MAT = new THREE.MeshStandardMaterial({color:0xb9bcc2, metalness:1, roughness:0.25});
+const NECK_MAT = new THREE.MeshBasicMaterial({color:0x050505});
+function placeBike(B){
+  const s = B.state;
+  B.root.position.set(s.x, s.y, s.z);
+  B.root.rotation.set(0, s.h + Math.PI, 0);
+  B.lean.rotation.set(0, 0, s.lean + s.stand*s.standLean);
+  // pitch: wheelie about the rear contact, dive / stoppie about the front
+  const p = s.pitch, piv = p >= 0 ? 0.75 + 0.0 : -0.75;
+  B.pitchPivot.position.set(0, 0, piv); B.inner.position.set(0, -s.dive, -piv);
+  B.pitchPivot.rotation.set(p >= 0 ? p : p, 0, 0);
+  B.steer.quaternion.setFromAxisAngle(STEER_AXIS, s.steer);
+  B.fw.rotation.x = s.wf; B.rw.rotation.x = s.wr;
+  B.stand.rotation.set(s.stand*1.62, 0, s.stand*0.32);
+}
+
+/* ================= TFT dash ================= */
+function makeDash(){
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
+  const ctx = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8;
+  const mat = new THREE.MeshBasicMaterial({map:tex, toneMapped:false});
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.075), mat);
+  const D = { cv, ctx, tex, mesh, mat, last:-1 };
+  drawDashOff(D); return D;
+}
+function drawDashOff(D){ const c = D.ctx; c.fillStyle = '#020304'; c.fillRect(0,0,512,256); c.fillStyle = 'rgba(255,255,255,0.035)'; c.fillRect(0,0,512,40); D.tex.needsUpdate = true; }
+const DASH_FONT = "'Saira Condensed', 'Arial Narrow', sans-serif", MONO = "'JetBrains Mono', monospace";
+function drawDash(D, S, t){
+  const c = D.ctx; c.save();
+  c.fillStyle = '#020304'; c.fillRect(0,0,512,256);
+  const since = t - S.keyOnAt;
+  if(since < 0.25){ c.restore(); D.tex.needsUpdate = true; return; }
+  if(since < 1.7){ // boot: logo
+    const a = smooth((since-0.25)/0.4) * (1 - smooth((since-1.4)/0.3));
+    c.globalAlpha = a; const g = c.createLinearGradient(0,0,512,0); g.addColorStop(0,'#0d1d3d'); g.addColorStop(1,'#050a14'); c.fillStyle = g; c.fillRect(0,0,512,256);
+    c.fillStyle = '#fff'; c.font = '800 112px ' + DASH_FONT; c.textAlign = 'center'; c.fillText('R1', 256, 150);
+    c.font = '700 22px ' + DASH_FONT; c.fillStyle = '#9fb4d8'; c.fillText('Y A M A H A', 256, 192);
+    const sw = (since - 0.25)/1.15; c.fillStyle = 'rgba(255,255,255,0.55)'; c.fillRect(0, 205, 512*clamp(sw,0,1), 3);
+    c.restore(); D.tex.needsUpdate = true; return;
+  }
+  // the bar sweeps once after the logo, like the real one
+  let rpm = S.rpm; const sweep = since - 1.7;
+  if(sweep < 0.9) rpm = 15000 * Math.sin(Math.PI * clamp(sweep/0.9, 0, 1));
+  const bulbCheck = since < 2.6;
+  // tach bar along the top, curving up at the right
+  const N = 60;
+  for(let i = 0; i < N; i++){
+    const r = i/N*15000, on = rpm > r;
+    const x = 18 + i*7.8, hb = 16 + Math.pow(i/N, 3)*34, y = 66 - hb;
+    c.fillStyle = on ? (r >= 13500 ? '#ff3b2f' : r >= 11000 ? '#ffb02e' : '#e9f1ff') : (r >= 13500 ? '#3a1210' : '#1a1e24');
+    c.fillRect(x, y, 5.6, hb);
+  }
+  c.font = '600 13px ' + MONO; c.fillStyle = '#7c8794'; c.textAlign = 'center';
+  for(let k = 0; k <= 15; k += 3) c.fillText(String(k), 20 + k/15*N*7.8, 84);
+  // shift light
+  if(S.engineOn && rpm > 13200 && (t*12 % 2) < 1){ c.fillStyle = '#fff'; c.fillRect(0, 0, 512, 6); }
+  // speed
+  const kmh = Math.round(Math.abs(S.v)*3.6);
+  c.textAlign = 'right'; c.fillStyle = '#ffffff'; c.font = '800 96px ' + DASH_FONT; c.fillText(String(kmh), 300, 182);
+  c.font = '600 18px ' + DASH_FONT; c.fillStyle = '#8b97a4'; c.fillText('km/h', 300, 202);
+  // gear
+  c.strokeStyle = '#2d3640'; c.lineWidth = 3; c.strokeRect(330, 96, 92, 106);
+  c.textAlign = 'center'; c.font = '800 92px ' + DASH_FONT;
+  c.fillStyle = S.gear === 0 ? '#3cff6e' : '#ffffff'; c.fillText(S.gear === 0 ? 'N' : String(S.gear), 376, 186);
+  // right column: modes
+  c.font = '600 15px ' + MONO; c.textAlign = 'left'; c.fillStyle = '#9aa6b2';
+  const modes = [['PWR', 1], ['TCS', S.tc ? 3 : 'OFF'], ['SCS', 2], ['LIF', S.tc ? 2 : 'OFF'], ['EBM', 1]];
+  modes.forEach((m, i) => { c.fillStyle = '#6c7783'; c.fillText(m[0], 436, 108 + i*19); c.fillStyle = '#e4eaf0'; c.fillText(String(m[1]), 476, 108 + i*19); });
+  // bottom bar: fuel, coolant, odo, clock
+  c.fillStyle = '#0c1014'; c.fillRect(0, 214, 512, 42);
+  const segs = 8, fl = S.fuel/17;
+  c.fillStyle = '#7c8794'; c.font = '600 13px ' + MONO; c.fillText('F', 12, 240);
+  for(let i = 0; i < segs; i++){ const on = fl > (i+0.35)/segs; c.fillStyle = on ? (fl < 0.2 ? '#ffb02e' : '#e9f1ff') : '#20262d'; c.fillRect(26 + i*11, 226, 8, 18); }
+  c.fillStyle = '#7c8794'; c.fillText('E', 118, 240);
+  c.fillStyle = '#7c8794'; c.fillText('°C', 140, 240); c.fillStyle = '#e4eaf0'; c.font = '700 17px ' + MONO;
+  c.fillText(S.coolant < 40 ? 'Lo' : String(Math.round(S.coolant)), 164, 241);
+  c.font = '600 13px ' + MONO; c.fillStyle = '#7c8794'; c.fillText('ODO', 220, 240); c.fillStyle = '#e4eaf0'; c.font = '700 17px ' + MONO; c.fillText(String(Math.floor(S.odo)).padStart(6,'0'), 254, 241);
+  c.font = '600 13px ' + MONO; c.fillStyle = '#7c8794'; c.fillText('TRIP', 340, 240); c.fillStyle = '#e4eaf0'; c.font = '700 17px ' + MONO; c.fillText(S.trip.toFixed(1), 380, 241);
+  const d = new Date(); c.textAlign = 'right'; c.fillText(String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'), 504, 241);
+  // warning lights row
+  const lamp = (x, col, txt, on) => { c.fillStyle = on ? col : '#14181d'; c.beginPath(); c.arc(x, 114, 11, 0, 7); c.fill(); c.fillStyle = on ? '#000' : '#2a3038'; c.font = '800 12px ' + MONO; c.textAlign = 'center'; c.fillText(txt, x, 118); };
+  const blink = (t*2.2 % 1) < 0.55;
+  lamp(26, '#36ff6a', 'N', S.gear === 0 || bulbCheck);
+  lamp(56, '#ff4134', 'OIL', !S.engineOn || bulbCheck);
+  lamp(86, '#ffb02e', 'ENG', !S.engineOn || bulbCheck);
+  lamp(116, '#ffb02e', 'ABS', S.v < 1.5 || bulbCheck);
+  lamp(146, '#ffb02e', 'TC', bulbCheck || (S.tcActive && blink) || !S.tc);
+  lamp(26, '#ffb02e', '', false);
+  lamp(176, '#ffb02e', 'FUEL', (S.fuel < 3.2 && blink) || bulbCheck);
+  if(S.stalled){ c.fillStyle = '#ffb02e'; c.font = '700 16px ' + MONO; c.textAlign = 'left'; c.fillText('ENGINE STOPPED', 18, 150); }
+  else if(!S.engineOn && since > 2.6){ c.fillStyle = '#7c8794'; c.font = '700 15px ' + MONO; c.textAlign = 'left'; c.fillText('PUSH START', 18, 150); }
+  if(S.autoClutch === false){ c.fillStyle = '#7c8794'; c.font = '600 13px ' + MONO; c.textAlign = 'left'; c.fillText('MAN CLUTCH', 18, 170); }
+  c.restore(); D.tex.needsUpdate = true;
+}
+
+/* ================= rider ================= */
+// in first person everything of the rider behind the camera's chest is cut away, so only the arms and gloves show
+const RIDER_CLIP = new THREE.Plane(new V3(0, 0, -1), 1e6);
+renderer.localClippingEnabled = true;
+const R = { root:null, bones:{}, rest:new Map(), meshes:[], headMeshes:[], grip:{}, ready:false };
+function setupRider(g){
+  const root = new THREE.Group(); const sc = g.scene; root.add(sc);
+  sc.traverse(o => {
+    if(o.isBone){ const k = o.name.replace(/_\d+$/, ''); R.bones[k] = o; }
+    if(o.isMesh || o.isSkinnedMesh){ o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; R.meshes.push(o); if(/Head|Teeth|Eye|Headwear/.test(o.name) || /Head|Teeth|Eye|Headwear/.test(o.parent && o.parent.name)) R.headMeshes.push(o); }
+  });
+  sc.traverse(o => { if(o.isBone) R.rest.set(o, o.quaternion.clone()); });
+  // the helmet etc. are named on the parent nodes
+  R.headMeshes = R.meshes.filter(o => /Eye|Skin|Teeth|Headwear/.test(o.material && o.material.name || ''));
+  R.meshes.forEach(o => { const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { m.side = THREE.FrontSide; m.clippingPlanes = [RIDER_CLIP]; if(m.map) m.map.anisotropy = 8; m.roughness = Math.max(0.55, m.roughness || 0.8); m.envMapIntensity = 0.7; }); });
+  root.rotation.y = Math.PI; // the avatar faces +z, the bike's nose is -z
+  R.root = root; R.hipsRest = R.bones.Hips.position.clone();
+  root.visible = false;
+  computeFingerPoses();
+  R.ready = true;
+}
+const _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3(), _e = new V3(), _f = new V3(), _g = new V3(), _h = new V3();
+const _q = new Q4(), _q2 = new Q4(), _q3 = new Q4(), _qp = new Q4(), _s = new V3(), _m4 = new THREE.Matrix4();
+const wpos = (o, out) => out.setFromMatrixPosition(o.matrixWorld);
+const wquat = (o, out) => { o.matrixWorld.decompose(_s, out, _h); return out; };
+function setWorldQuat(bone, qw){ wquat(bone.parent, _qp).invert(); bone.quaternion.copy(_qp.multiply(qw)); bone.updateMatrixWorld(true); }
+function rotWorld(bone, axis, ang){ _q2.setFromAxisAngle(axis, ang); wquat(bone, _q3); _q2.multiply(_q3); setWorldQuat(bone, _q2); }
+function aimBone(bone, child, target){ // turn bone so child sits on the line toward target
+  wpos(bone, _a); wpos(child, _b);
+  _b.sub(_a).normalize(); _c.copy(target).sub(_a).normalize();
+  _q2.setFromUnitVectors(_b, _c); wquat(bone, _q3); _q2.multiply(_q3); setWorldQuat(bone, _q2);
+}
+const _A = new V3(), _T = new V3(), _E = new V3(), _P = new V3(), _dir = new V3();
+function ik2(a, b, c, target, pole){
+  wpos(a, _A); wpos(b, _E); wpos(c, _P);
+  const l1 = _A.distanceTo(_E), l2 = _E.distanceTo(_P);
+  _dir.copy(target).sub(_A); let d = _dir.length(); _dir.normalize();
+  d = clamp(d, Math.abs(l1-l2) + 1e-3, (l1 + l2)*0.999);
+  const x = (l1*l1 - l2*l2 + d*d)/(2*d), y = Math.sqrt(Math.max(0, l1*l1 - x*x));
+  _d.copy(pole).sub(_A); _d.addScaledVector(_dir, -_d.dot(_dir)).normalize();
+  _E.copy(_A).addScaledVector(_dir, x).addScaledVector(_d, y);
+  _T.copy(_A).addScaledVector(_dir, d);
+  aimBone(a, b, _E); aimBone(b, c, _T);
+}
+// point a hand: fingers along fwd, knuckle line (pinky -> index) along lat
+function orientHand(side, fwd, lat){
+  const H = R.bones[side + 'Hand'], M = R.bones[side + 'HandMiddle1'], I = R.bones[side + 'HandIndex1'], Pk = R.bones[side + 'HandPinky1'];
+  wpos(H, _a); wpos(M, _b); _b.sub(_a).normalize();
+  _c.copy(fwd).normalize();
+  _q2.setFromUnitVectors(_b, _c);
+  wpos(I, _d); wpos(Pk, _e); _d.sub(_e).applyQuaternion(_q2);
+  _d.addScaledVector(_c, -_d.dot(_c)).normalize();
+  _e.copy(lat).addScaledVector(_c, -lat.dot(_c)).normalize();
+  let ang = Math.acos(clamp(_d.dot(_e), -1, 1)); _f.crossVectors(_d, _e); if(_f.dot(_c) < 0) ang = -ang;
+  _q.setFromAxisAngle(_c, ang).multiply(_q2);
+  wquat(H, _q3); _q.multiply(_q3); setWorldQuat(H, _q);
+}
+// share the wrist's twist with the forearm, so the sleeve doesn't wring flat like a candy wrapper
+const _tw = new Q4(), _ta = new V3();
+function spreadTwist(side, share){
+  const F = R.bones[side + 'ForeArm'], H = R.bones[side + 'Hand'];
+  _ta.copy(H.position).normalize();
+  const q = H.quaternion, d = q.x*_ta.x + q.y*_ta.y + q.z*_ta.z;
+  let ang = 2*Math.atan2(d, q.w); if(ang > Math.PI) ang -= 2*Math.PI; if(ang < -Math.PI) ang += 2*Math.PI;
+  const t = ang*share;
+  _tw.setFromAxisAngle(_ta, t); F.quaternion.multiply(_tw);
+  _tw.setFromAxisAngle(_ta, -t); H.quaternion.premultiply(_tw);
+  F.updateMatrixWorld(true);
+}
+const FINGERS = ['Index','Middle','Ring','Pinky'];
+function computeFingerPoses(){
+  // from the rest (flat) hand, bend each finger toward the palm: grip, pinch and open poses as local rotations
+  R.grip = { L:{}, R:{} }; R.pinch = { L:{}, R:{} }; R.open = { L:{}, R:{} };
+  R.root.updateMatrixWorld(true);
+  ['Left','Right'].forEach(side => {
+    const S = side[0];
+    const H = R.bones[side + 'Hand'];
+    wpos(H, _a); wpos(R.bones[side+'HandMiddle1'], _b); const fwd = _b.clone().sub(_a).normalize();
+    wpos(R.bones[side+'HandIndex1'], _c); wpos(R.bones[side+'HandPinky1'], _d); const lat = _c.clone().sub(_d).normalize();
+    let palm = new V3().crossVectors(fwd, lat).normalize();
+    wpos(R.bones[side+'HandThumb2'], _e); if(_e.sub(_a).dot(palm) < 0) palm.negate();
+    // sign of a curl about lat that moves the tip toward the palm
+    const m1 = R.bones[side+'HandMiddle1'], tip = R.bones[side+'HandMiddle4'];
+    const keep = m1.quaternion.clone();
+    wpos(tip, _f); const before = _f.clone();
+    rotWorld(m1, lat, 0.3); R.root.updateMatrixWorld(true); wpos(tip, _f);
+    const sgn = _f.sub(before).dot(palm) > 0 ? 1 : -1;
+    m1.quaternion.copy(keep); R.root.updateMatrixWorld(true);
+    const curl = (store, angs, thumbAng) => {
+      const saved = [];
+      R.root.traverse(o => { if(o.isBone && o.name.indexOf(side + 'Hand') === 0 && o !== H) saved.push([o, o.quaternion.clone()]); });
+      FINGERS.forEach((f, fi) => { for(let k = 1; k <= 3; k++){ const b = R.bones[side + 'Hand' + f + k]; rotWorld(b, lat, sgn*angs[k-1]*(1 + fi*0.06)); R.root.updateMatrixWorld(true); } });
+      const t1 = R.bones[side+'HandThumb1'], t2 = R.bones[side+'HandThumb2'];
+      rotWorld(t1, fwd, 0); // keep
+      rotWorld(t1, palm.clone().cross(fwd).normalize(), 0);
+      rotWorld(t1, lat, sgn*thumbAng*0.6); R.root.updateMatrixWorld(true); rotWorld(t2, lat, sgn*thumbAng*0.5);
+      R.root.traverse(o => { if(o.isBone && o.name.indexOf(side + 'Hand') === 0 && o !== H) store[o.name] = o.quaternion.clone(); });
+      saved.forEach(([o, q]) => o.quaternion.copy(q)); R.root.updateMatrixWorld(true);
+    };
+    curl(R.grip[S], [0.95, 1.15, 0.8], 0.7);
+    curl(R.pinch[S], [0.55, 0.9, 0.6], 0.35);
+    curl(R.open[S], [0.18, 0.25, 0.15], 0.1);
+  });
+}
+function setFingers(side, mode, mix2, mode2){
+  const S = side[0], a = R[mode][S], b = mode2 ? R[mode2][S] : null;
+  R.root.traverse(o => { if(o.isBone && a[o.name]){ if(b && mix2 > 0) o.quaternion.copy(a[o.name]).slerp(b[o.name], mix2); else o.quaternion.copy(a[o.name]); } });
+}
+let RB_LIST = null;
+function resetRider(){ if(!RB_LIST){ RB_LIST = []; R.rest.forEach((q, b) => RB_LIST.push([b, q])); } for(const [b, q] of RB_LIST) b.quaternion.copy(q); R.bones.Hips.position.copy(R.hipsRest); }
+// one full pose per frame, in the bike's frame
+const _ax = new V3(), _ay = new V3(), _az = new V3(), _bq = new Q4();
+const POSE = { tuck:0, hang:0, rightT:null, rightFwd:new V3(), rightLat:new V3(), rightMode:'grip', leftT:null, leftMode:'grip', reach:0, feetDown:1, lookX:0 };
+function bikeLocalToWorld(B, v, out){ return out.copy(v).applyMatrix4(B.inner.matrixWorld); }
+function bikeDirToWorld(B, v, out){ wquat(B.inner, _bq); return out.copy(v).applyQuaternion(_bq); }
+function poseRider(B){
+  if(!R.ready || !R.root.visible) return;
+  resetRider();
+  // seat: slide inward when hanging off, lean the body into the turn
+  const hang = POSE.hang, reach = POSE.reach;
+  R.root.position.set(hang*0.11 + reach*0.06, 0.0 - Math.abs(hang)*0.02, 0.02);
+  R.root.rotation.set(0, Math.PI, -hang*0.2 - reach*0.15);
+  R.root.updateMatrixWorld(true);
+  // put the hips on the seat
+  wpos(R.bones.Hips, _a); const hipsLocal = _a.applyMatrix4(_m4.copy(B.inner.matrixWorld).invert());
+  _b.set(hang*0.10 + reach*0.05, 0.93, 0.32 + POSE.tuck*0.03).sub(hipsLocal);
+  R.root.position.add(_b); R.root.updateMatrixWorld(true);
+  bikeDirToWorld(B, _ax.set(1,0,0), _ax); bikeDirToWorld(B, _az.set(0,0,1), _az);
+  const tuck = POSE.tuck;
+  rotWorld(R.bones.Hips, _ax, -0.28 - tuck*0.1);
+  rotWorld(R.bones.Spine, _ax, -0.42 - tuck*0.22);
+  rotWorld(R.bones.Spine1, _ax, -0.22 - tuck*0.12);
+  rotWorld(R.bones.Spine2, _ax, -0.14 - tuck*0.08);
+  rotWorld(R.bones.Spine1, _az, hang*0.12 + reach*0.25);
+  rotWorld(R.bones.Neck, _ax, 0.55 + tuck*0.25);
+  rotWorld(R.bones.Head, _ax, 0.38 + tuck*0.18);
+  // arms
+  const tR = POSE.rightT || wpos(B.gripR, _g), tL = POSE.leftT || wpos(B.gripL, _f);
+  const tRc = tR.clone(), tLc = tL.clone();
+  wpos(R.bones.RightArm, _h); _e.copy(_h); bikeDirToWorld(B, _d.set(0.55, -0.55, 0.15), _d); _e.add(_d);
+  ik2(R.bones.RightArm, R.bones.RightForeArm, R.bones.RightHand, tRc, _e.clone());
+  wpos(R.bones.LeftArm, _h); _e.copy(_h); bikeDirToWorld(B, _d.set(-0.55, -0.55, 0.15), _d); _e.add(_d);
+  ik2(R.bones.LeftArm, R.bones.LeftForeArm, R.bones.LeftHand, tLc, _e.clone());
+  // hands: fingers over the bar, knuckles along it
+  if(POSE.rightT){ const u = POSE.rightU; _a.set(0.18, -0.5, -0.85).normalize().lerp(_c.copy(POSE.rightFwd).normalize(), u); _b.set(-1, 0, -0.1).normalize().lerp(_d.copy(POSE.rightLat).normalize(), u); bikeDirToWorld(B, _a, _a); bikeDirToWorld(B, _b, _b); orientHand('Right', _a.clone(), _b.clone()); }
+  else { bikeDirToWorld(B, _a.set(0.18, -0.5, -0.85), _a); bikeDirToWorld(B, _b.set(-1, 0, -0.1), _b); orientHand('Right', _a.clone(), _b.clone()); }
+  bikeDirToWorld(B, _a.set(-0.18, -0.5, -0.85), _a); bikeDirToWorld(B, _b.set(1, 0, -0.1), _b); orientHand('Left', _a.clone(), _b.clone());
+  spreadTwist('Right', 0.65); spreadTwist('Left', 0.65);
+  setFingers('Right', POSE.rightMode); setFingers('Left', POSE.leftMode);
+  // legs: feet on the pegs, or down on the ground when stopped
+  const fd = POSE.feetDown;
+  ['Right','Left'].forEach(side => {
+    const sx = side === 'Right' ? 1 : -1;
+    const peg = side === 'Right' ? B.pegR : B.pegL;
+    wpos(peg, _a); bikeDirToWorld(B, _b.set(sx*0.02, 0.07, 0.05), _b); _a.add(_b);
+    if(fd > 0){ // foot to the ground beside the bike
+      bikeLocalToWorld(B, _c.set(sx*0.40, 0.10, 0.12), _c); _c.y = Math.min(_c.y, B.root.position.y + 0.1); _a.lerp(_c, smooth(fd));
+    }
+    wpos(R.bones[side + 'UpLeg'], _e); bikeDirToWorld(B, _d.set(sx*0.35, 0.25, -0.7), _d); _e.add(_d);
+    ik2(R.bones[side + 'UpLeg'], R.bones[side + 'Leg'], R.bones[side + 'Foot'], _a.clone(), _e.clone());
+    bikeDirToWorld(B, _c.set(sx*0.1, -0.35 - fd*0.4, -1), _c).normalize();
+    aimBone(R.bones[side + 'Foot'], R.bones[side + 'ToeBase'], wpos(R.bones[side + 'Foot'], _d).add(_c));
+  });
+  R.root.updateMatrixWorld(true);
+}
+
+/* ================= props: key, nozzle, hose ================= */
+let KEY = null;
+const NOZ = { g:null, hose:[], root:new V3(), holster:new V3(), pumpIdx:1 };
+function buildProps(){
+  // key: the R1's own key mesh, re-centred
+  const B = BIKES[0];
+  const km = B.keyGeo;
+  KEY = new THREE.Group();
+  if(km){ km.updateMatrixWorld(true); const g = km.geometry.clone(); g.applyMatrix4(km.matrixWorld.clone().premultiply(_m4.copy(B.inner.matrixWorld).invert())); g.computeBoundingBox(); const bb = g.boundingBox; g.translate(-(bb.min.x+bb.max.x)/2, -bb.min.y, -(bb.min.z+bb.max.z)/2); const m = new THREE.Mesh(g, km.material); m.castShadow = true; KEY.add(m); KEY.userData.h = bb.max.y - bb.min.y; }
+  else { const m = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.06, 0.004), LOCK_MAT); m.position.y = 0.03; KEY.add(m); KEY.userData.h = 0.06; }
+  KEY.visible = false; scene.add(KEY);
+  // fuel nozzle: grip, trigger guard, spout and a green 95 collar
+  const g = new THREE.Group();
+  const black = new THREE.MeshStandardMaterial({color:0x17191c, roughness:0.6, metalness:0.1});
+  const metal = new THREE.MeshStandardMaterial({color:0xc9ccd1, roughness:0.28, metalness:0.95});
+  const green = new THREE.MeshStandardMaterial({color:0x1f9d48, roughness:0.45});
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.16, 0.05), black); body.position.set(0, -0.02, 0); g.add(body);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.075, 0.13), green); head.position.set(0, 0.07, -0.05); g.add(head);
+  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.007, 6, 16, Math.PI), black); guard.rotation.y = Math.PI/2; guard.position.set(0, -0.03, -0.05); guard.rotation.z = Math.PI; g.add(guard);
+  const trig = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.07, 0.012), metal); trig.position.set(0, 0.0, -0.045); g.add(trig); NOZ.trigger = trig;
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.03, 14), green); col.rotation.x = Math.PI/2; col.position.set(0, 0.07, -0.125); g.add(col);
+  const sp1 = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.11, 12), metal); sp1.rotation.x = Math.PI/2; sp1.position.set(0, 0.07, -0.19); g.add(sp1);
+  const sp2 = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.0095, 0.1, 12), metal); sp2.position.set(0, 0.035, -0.26); sp2.rotation.x = -0.6; g.add(sp2);
+  g.userData.tip = new V3(0, 0.0, -0.29);   // end of the spout
+  g.userData.grip = new V3(0, -0.02, 0.0);
+  g.userData.hoseEnd = new V3(0, -0.1, 0.02);
+  g.traverse(o => { if(o.isMesh) o.castShadow = true; });
+  scene.add(g); NOZ.g = g;
+  const hm = new THREE.MeshStandardMaterial({color:0x101214, roughness:0.55});
+  const segG = new THREE.CylinderGeometry(0.013, 0.013, 1, 8); segG.translate(0, 0.5, 0);
+  for(let i = 0; i < 22; i++){ const s = new THREE.Mesh(segG, hm); s.castShadow = true; scene.add(s); NOZ.hose.push(s); }
+}
+function pumpPoints(i){
+  const mx = PUMPS_MX[i] - 0.7;
+  NOZ.holster = stWorld(mx, 1.18, PUMP_FACE_MZ + 0.11, NOZ.holster);
+  NOZ.root = stWorld(mx, 0.5, PUMP_FACE_MZ + 0.02, NOZ.root);
+}
+// nozzle resting pose: spout down into the holster
+const NOZ_REST_Q = new Q4().setFromEuler(new THREE.Euler(-1.35, 0, 0, 'YXZ'));
+const _hp = [new V3(), new V3(), new V3()];
+function updateHose(){
+  const g = NOZ.g; g.updateMatrixWorld(true);
+  const end = _hp[0].copy(g.userData.hoseEnd).applyMatrix4(g.matrixWorld), st = NOZ.root;
+  const mid = _hp[1].copy(st).add(end).multiplyScalar(0.5); const span = st.distanceTo(end);
+  mid.y = Math.min(st.y, end.y) - Math.max(0.12, 0.9 - span*0.35);
+  mid.y = Math.max(mid.y, PAD.y + 0.27);
+  const n = NOZ.hose.length; let prev = _hp[2].copy(st);
+  for(let i = 1; i <= n; i++){
+    const t = i/n, u = 1 - t;
+    _a.set(u*u*st.x + 2*u*t*mid.x + t*t*end.x, u*u*st.y + 2*u*t*mid.y + t*t*end.y, u*u*st.z + 2*u*t*mid.z + t*t*end.z);
+    const s = NOZ.hose[i-1]; s.position.copy(prev); _b.copy(_a).sub(prev); const L = _b.length(); s.scale.set(1, L, 1);
+    s.quaternion.setFromUnitVectors(_c.set(0,1,0), _b.normalize()); prev.copy(_a);
+  }
+}
+
+/* ================= game state ================= */
+const G = { phase:'menu', bike:null, cam:store.get('cam', 0), t:0, act:null, step:0, looking:{yaw:0, pitch:0}, mouse:{dx:0, dy:0}, crash:null };
+const FOOT = { x:174.6, z:59.9, y:PAD.y, h:0, pitch:-0.15, bob:0 };
+const S = { // the bike you ride
+  keyOn:false, keyOnAt:-99, engineOn:false, stalled:false, cranking:0, crankNeed:1, rpm:0, gear:0, clutch:0, thr:0, thrIn:0, bf:0, br:0, fuel:1.6, coolant:21, odo:3412.3, trip:0, tc:store.get('tc', true), tcActive:false, autoClutch:store.get('ac', true),
+  shiftCut:0, lastShift:0, limiter:0, v:0, capOpen:false, nozzleIn:false, filled:0, leanIn:0, wheelie:0, onStand:true
+};
+const STEPS = [
+  ['Get on the R1', 'E'],
+  ['Unlock the fuel cap with the key', 'F'],
+  ['Take the nozzle from the pump', 'G'],
+  ['Fill up — hold', 'F'],
+  ['Hang the nozzle back up', 'G'],
+  ['Close the fuel cap, take the key', 'F'],
+  ['Key in the ignition, turn it ON', 'K'],
+  ['Hold the starter', 'R'],
+  ['Click down into 1st and ride', 'Q']
+];
+const STEP_VIEW = [[0, 0, 'Get on the R1', 'E'], [1, 6, 'Filling up', 'auto'], [7, 7, 'Hold the starter — cold start', 'R'], [8, 8, 'Click down into 1st and ride', 'Q']];
+function renderSteps(){
+  $('stepList').innerHTML = STEP_VIEW.map(v => '<li class="' + (G.step > v[1] ? 'done' : G.step >= v[0] ? 'now' : '') + '">' + v[2] + ' <kbd>' + v[3] + '</kbd></li>').join('');
+}
+function setStep(n){ G.step = n; renderSteps(); if(n >= STEPS.length) setTimeout(() => { $('steps').style.display = 'none'; }, 2500); }
+function prompt(html){ const p = $('prompt'); if(!html){ p.style.display = 'none'; return; } p.innerHTML = html; p.style.display = 'block'; }
+let toastT = 0; function toast(big, small, dur){ const t = $('toast'); t.innerHTML = big + (small ? '<small>' + small + '</small>' : ''); t.style.display = 'block'; toastT = dur || 2.2; }
+
+/* ================= input ================= */
+const K = {};
+addEventListener('keydown', e => {
+  if(e.repeat){ K[e.code] = true; return; }
+  K[e.code] = true; onKey(e.code);
+  if(/^(Space|ArrowUp|ArrowDown|ArrowLeft|ArrowRight)$/.test(e.code)) e.preventDefault();
+});
+addEventListener('keyup', e => { K[e.code] = false; });
+addEventListener('blur', () => { for(const k in K) K[k] = false; });
+renderer.domElement.addEventListener('click', () => { if(G.phase !== 'menu' && document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock(); });
+addEventListener('mousemove', e => { if(document.pointerLockElement === renderer.domElement){ G.mouse.dx += e.movementX; G.mouse.dy += e.movementY; } else if(e.buttons & 1){ G.mouse.dx += e.movementX; G.mouse.dy += e.movementY; } });
+function onKey(code){
+  if(G.phase === 'menu') return;
+  const B = G.bike;
+  if(code === 'KeyV'){ G.cam = (G.cam + 1) % 2; store.set('cam', G.cam); }
+  if(code === 'KeyH'){ const d = $('dashMirror'); d.style.display = d.style.display === 'block' ? 'none' : 'block'; }
+  if(code === 'KeyT'){ S.tc = !S.tc; store.set('tc', S.tc); toast(S.tc ? 'TCS ON' : 'TCS OFF', S.tc ? 'traction and wheelie control' : 'you are on your own', 1.4); }
+  if(code === 'KeyC'){ S.autoClutch = !S.autoClutch; store.set('ac', S.autoClutch); toast(S.autoClutch ? 'AUTO CLUTCH' : 'MANUAL CLUTCH', S.autoClutch ? '' : 'hold Shift to pull the clutch', 1.4); }
+  if(G.phase === 'foot'){
+    if(code === 'KeyE'){ const nb = nearestBike(); if(nb && nb.d < 2.2) startMount(nb.B); }
+    return;
+  }
+  if(G.phase === 'crash'){ if(code === 'KeyR' && G.crash.t > 1.2) pickUp(); return; }
+  if(G.phase !== 'ride' || G.act) return;
+  const st = G.step;
+  if(G.chain && st < 7) return;
+  if(code === 'KeyF' && st === 1) startAct('openCap');
+  else if(code === 'KeyG' && st === 2) startAct('takeNozzle');
+  else if(code === 'KeyG' && st === 4) startAct('hangNozzle');
+  else if(code === 'KeyG' && st === 3){ if(S.filled > 0.2) startAct('hangNozzle'); }
+  else if(code === 'KeyF' && st === 5) startAct('closeCap');
+  else if(code === 'KeyK' && st === 6) startAct('ignition');
+  else if(code === 'KeyK' && st > 6 && S.keyOn){ keyOff(); }
+  else if(code === 'KeyK' && st > 6 && !S.keyOn){ startAct('ignition'); }
+  else if((code === 'KeyE' || code === 'ArrowUp') && st >= 7) shift(+1);
+  else if((code === 'KeyQ' || code === 'ArrowDown') && st >= 7) shift(-1);
+  else if(code === 'KeyP' && st >= 8) backToStation();
+}
+// gamepad
+function pad(){
+  const gp = navigator.getGamepads ? [...navigator.getGamepads()].find(p => p && p.connected) : null;
+  if(!gp) return null;
+  return { lean: Math.abs(gp.axes[0]) > 0.08 ? gp.axes[0] : 0, thr: gp.buttons[7] ? gp.buttons[7].value : 0, brk: gp.buttons[6] ? gp.buttons[6].value : 0, rear: gp.buttons[0] && gp.buttons[0].pressed ? 1 : 0, up: gp.buttons[5] && gp.buttons[5].pressed, dn: gp.buttons[4] && gp.buttons[4].pressed };
+}
+let padUp = false, padDn = false;
+
+/* ================= phases ================= */
+function nearestBike(){ let best = null; for(const B of BIKES){ const d = Math.hypot(B.state.x - FOOT.x, B.state.z - FOOT.z); if(!best || d < best.d) best = { B, d }; } return best; }
+function startMount(B){
+  G.bike = B; G.phase = 'mount'; G.mt = 0;
+  G.mountFrom = { x:FOOT.x, y:FOOT.y + 1.68, z:FOOT.z, h:FOOT.h, p:FOOT.pitch };
+  const i = BIKES.indexOf(B); NOZ.pumpIdx = i; pumpPoints(i);
+  NOZ.g.position.copy(NOZ.holster); NOZ.g.quaternion.copy(NOZ_REST_Q); updateHose();
+  R.root.visible = true; B.pitchPivot.children[0].add(R.root);
+  R.headMeshes.forEach(m => m.visible = G.cam === 1);
+  prompt(null); $('dot').style.display = 'none';
+  sfx.thud(0.5);
+}
+function finishMount(){
+  G.phase = 'ride'; setStep(1); $('visor').classList.add('on');
+  // the refuel plays by itself, like a GoPro clip: key out, cap open, nozzle, fill, then key back in
+  G.keyInIgn = true; G.chain = true; G.chainWait = 0.6;
+  G.queue = ['keyOut', 'openCap', 'takeNozzle', 'FILL', 'hangNozzle', 'closeCap', 'ignition'];
+  toast('YAMAHA R1', 'reserve light on — filling up first', 2.4);
+}
+function startAct(name){ G.act = { name, t:0, dur:ACTS[name].dur }; if(ACTS[name].start) ACTS[name].start(); }
+function keyOff(){ S.keyOn = false; S.engineOn = false; S.cranking = 0; drawDashOff(G.bike.dash); setHeadlight(G.bike, 0); toast('KEY OFF', '', 1.2); sfx.click(1800, 0.05, 0.25); KEY.visible = false; G.keyInIgn = false; }
+function backToStation(){
+  const B = G.bike, s = B.state, i = BIKES.indexOf(B);
+  s.x = bikeParkX(i); s.z = BIKE_Z; s.h = -Math.PI/2;
+  s.v = 0; s.lean = 0; s.leanV = 0; s.pitch = 0; S.v = 0; s.y = groundY(s.x, s.z); toast('BACK AT THE STATION', '', 1.4);
+}
+function pumpWorldX(i){ return ST.ox + PUMPS_MX[i]; }
+const BIKE_Z = 58.05;
+function bikeParkX(i){ return pumpWorldX(i) - 0.55; }
+function setHeadlight(B, on){
+  const m = B.mat; if(m.Headlights) m.Headlights.emissiveIntensity = on*2.2; if(m.DRLs) m.DRLs.emissiveIntensity = on ? 3 : 0; if(m.Headlight_Reflectors) m.Headlight_Reflectors.emissiveIntensity = on*0.6;
+  if(m.Taillight) m.Taillight.emissiveIntensity = on ? 1.2 : 0;
+  if(B === G.bike) HEADLAMP.intensity = on ? 1.6 : 0;
+}
+const HEADLAMP = new THREE.SpotLight(0xf4f6ff, 0, 60, 0.42, 0.5, 1.6); HEADLAMP.position.set(0, 0.78, -0.85); scene.add(HEADLAMP); scene.add(HEADLAMP.target);
+
+/* ================= right-hand actions ================= */
+// every target is in the bike's own frame; nozzle and key are moved, the hand follows them
+const _kv = new V3(), _kq = new Q4(), _eu = new THREE.Euler();
+const P_IGN = new V3(-0.04, 1.005, -0.48);
+const FILL_VIEW = new V3();
+const ease = t => t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t + 2, 2)/2;
+function seg(t, a, b){ return ease(clamp((t - a)/(b - a), 0, 1)); }
+function handOnKey(B, keyLocal, turn){
+  // hand pinches the key head from behind and above
+  POSE.rightT = bikeLocalToWorld(B, _kv.copy(keyLocal).add(_a.set(0.035, 0.07, 0.075)), new V3());
+  POSE.rightFwd.set(-0.25, -0.75, -0.6).applyAxisAngle(_b.set(0,1,0), turn*0.8); POSE.rightLat.set(-0.6, 0, 0.8).applyAxisAngle(_b, turn*0.8);
+  POSE.rightMode = 'pinch';
+}
+function blendHand(B, u, toTarget){ // u: 0 = on the grip, 1 = on the target
+  const grip = wpos(B.gripR, new V3()); POSE.rightT = grip.lerp(POSE.rightT || toTarget, u); POSE.rightU = u;
+  if(u < 0.5) POSE.rightMode = 'grip';
+}
+function placeKey(B, local, turnAng, insert){
+  KEY.visible = true;
+  bikeLocalToWorld(B, _kv.copy(local).add(_a.set(0, 0.035*(1 - insert), 0)), KEY.position);
+  wquat(B.inner, _kq); KEY.quaternion.copy(_kq).multiply(_q.setFromAxisAngle(_b.set(0,1,0), turnAng));
+}
+const ACTS = {
+  keyOut:{ dur:1.6, update(B, t){
+    const u = seg(t, 0, 0.6), out = seg(t, 0.65, 0.9), go = seg(t, 0.95, 1.6);
+    const top = _c.copy(P_IGN).add(_d.set(0, 0.035, 0));
+    const at = new V3();
+    if(t < 0.95){ at.copy(P_IGN); at.y += out*0.035; }
+    else { at.copy(top).lerp(_e.copy(B.capAt).add(_f.set(0, 0.012 + 0.035, 0.04)), go); at.y += Math.sin(go*Math.PI)*0.07; }
+    placeKey(B, at, 0, 1);
+    handOnKey(B, at, 0); const tgt = POSE.rightT.clone(); POSE.rightT = null; blendHand(B, u, tgt); if(u > 0.5) POSE.rightMode = 'pinch';
+    G.lookAt = t < 0.95 ? P_IGN : B.capAt;
+    if(t > 0.7 && !this.c1){ this.c1 = 1; sfx.click(1900, 0.04, 0.3); }
+  }, start(){ this.c1 = 0; G.keyInIgn = false; } },
+  openCap:{ dur:2.6, update(B, t){
+    const cap = _c.copy(B.capAt).add(_d.set(0, 0.012, 0.04));
+    const u = (this.fromKey ? 1 : seg(t, 0, 0.7))*(1 - seg(t, 2.0, 2.6));
+    const ins = seg(t, 0.7, 0.95), turn = seg(t, 0.95, 1.25);
+    const lift = seg(t, 1.25, 1.65);
+    S.capOpen = lift > 0.5;
+    B.capHinge.rotation.x = -lift*1.95;
+    if(t < 1.25){ placeKey(B, cap, turn*Math.PI/2, ins); }
+    else { // key stays in the lid lock and rises with it
+      B.capHinge.updateMatrixWorld(true); KEY.visible = true; KEY.position.copy(B.capLock.getWorldPosition(_e)); B.capLock.getWorldQuaternion(KEY.quaternion); KEY.quaternion.multiply(_q.setFromAxisAngle(_b.set(0,1,0), Math.PI/2));
+    }
+    const tgt = new V3(); handOnKey(B, t < 1.25 ? cap : _f.copy(B.capAt).add(_d.set(0, 0.03 + lift*0.06, 0.05 + lift*0.04)), turn);
+    tgt.copy(POSE.rightT); POSE.rightT = null; blendHand(B, u, tgt); if(u > 0.5) POSE.rightMode = 'pinch';
+    G.lookAt = u > 0.3 ? B.capAt : null;
+    if(t > 0.95 && !this.c1){ this.c1 = 1; sfx.click(2600, 0.04, 0.3); }
+    if(t > 1.3 && !this.c2){ this.c2 = 1; sfx.click(900, 0.08, 0.35); }
+  }, start(){ this.c1 = this.c2 = 0; this.fromKey = !!G.chain; }, end(){ setStep(2); } },
+  takeNozzle:{ dur:2.6, update(B, t){
+    const reach = seg(t, 0, 0.9)*(1 - seg(t, 1.2, 2.0)*0.85);
+    POSE.reach = reach;
+    const grab = t > 0.9;
+    const lift = seg(t, 0.9, 2.2);
+    // nozzle path: holster -> up and over -> spout into the tank
+    const fill = this.fillPose(B, new V3(), new Q4());
+    if(grab){
+      const p = NOZ.holster.clone().lerp(fill.p, lift); p.y += Math.sin(lift*Math.PI)*0.18;
+      NOZ.g.position.copy(p); NOZ.g.quaternion.copy(NOZ_REST_Q).slerp(fill.q, smooth(lift*1.3));
+    }
+    const handAt = gripOfNozzle();
+    const grip = wpos(B.gripR, new V3());
+    const u = seg(t, 0, 0.9);
+    POSE.rightT = grip.lerp(handAt, u); POSE.rightU = u; nozzleHandDir(); POSE.rightMode = u > 0.6 ? 'grip' : 'open';
+    G.lookAt = t < 1.4 ? NOZ.holster : B.capAt;
+    if(grab && !this.c1){ this.c1 = 1; sfx.click(700, 0.07, 0.3); }
+    if(t > 2.25 && !this.c2){ this.c2 = 1; sfx.click(1400, 0.05, 0.25); }
+  }, start(){ this.c1 = this.c2 = 0; }, end(){ S.nozzleIn = true; setStep(3); },
+    fillPose(B, p, q){ // spout tip just inside the filler neck, handle up and to the right
+      bikeLocalToWorld(B, _a.copy(B.capAt).add(_b.set(0.2, 0.12, 0.05)), p);
+      wquat(B.inner, _kq); q.copy(_kq).multiply(_q.setFromEuler(_eu.set(-0.5, Math.PI/2 - 0.25, 0.0, 'YXZ'))); // spout into the neck from the right, handle out to the pump side
+      // move so the tip sits in the neck
+      const tip = _c.copy(NOZ.g.userData.tip).applyQuaternion(q); const want = bikeLocalToWorld(B, _d.copy(B.capAt).add(_e.set(0, -0.03, 0)), _d);
+      p.copy(want).sub(tip);
+      return { p, q };
+    } },
+  hangNozzle:{ dur:2.4, update(B, t){
+    const back = seg(t, 0.1, 1.5);
+    POSE.reach = seg(t, 0.4, 1.5)*(1 - seg(t, 1.7, 2.4));
+    const fill = ACTS.takeNozzle.fillPose(B, new V3(), new Q4());
+    if(t < 1.55){ const p = fill.p.clone().lerp(NOZ.holster, back); p.y += Math.sin(back*Math.PI)*0.18; NOZ.g.position.copy(p); NOZ.g.quaternion.copy(fill.q).slerp(NOZ_REST_Q, smooth(back*1.2)); }
+    else { NOZ.g.position.copy(NOZ.holster); NOZ.g.quaternion.copy(NOZ_REST_Q); }
+    const handAt = gripOfNozzle(); const grip = wpos(B.gripR, new V3());
+    const u = 1 - seg(t, 1.6, 2.4);
+    POSE.rightT = grip.lerp(handAt, u); POSE.rightU = u; nozzleHandDir(); POSE.rightMode = t < 1.6 ? 'grip' : 'open';
+    G.lookAt = t < 0.4 ? B.capAt : t < 1.8 ? NOZ.holster : null;
+    if(t > 1.55 && !this.c1){ this.c1 = 1; sfx.click(600, 0.09, 0.35); }
+  }, start(){ this.c1 = 0; S.nozzleIn = false; }, end(){ setStep(5); } },
+  closeCap:{ dur:2.4, update(B, t){
+    const u = seg(t, 0, 0.6)*(1 - seg(t, 1.9, 2.4));
+    const shut = seg(t, 0.6, 1.0), turn = 1 - seg(t, 1.05, 1.3), out = seg(t, 1.45, 1.75);
+    B.capHinge.rotation.x = -1.95*(1 - shut); S.capOpen = shut < 0.5;
+    const cap = _c.copy(B.capAt).add(_d.set(0, 0.012, 0.04));
+    if(t < 1.0){ B.capHinge.updateMatrixWorld(true); KEY.visible = true; KEY.position.copy(B.capLock.getWorldPosition(_e)); B.capLock.getWorldQuaternion(KEY.quaternion); KEY.quaternion.multiply(_q.setFromAxisAngle(_b.set(0,1,0), Math.PI/2));
+      handOnKey(B, _f.copy(B.capAt).add(_d.set(0, 0.03 + (1-shut)*0.06, 0.05 + (1-shut)*0.04)), 0); }
+    else { placeKey(B, cap, turn*Math.PI/2, 1 - out); handOnKey(B, cap.clone().add(_e.set(0, out*0.04, 0)), turn); if(t > 1.9) KEY.visible = false; }
+    const tgt = POSE.rightT.clone(); POSE.rightT = null; blendHand(B, u, tgt); if(u > 0.5) POSE.rightMode = 'pinch';
+    G.lookAt = u > 0.3 ? B.capAt : null;
+    if(t > 1.0 && !this.c1){ this.c1 = 1; sfx.click(800, 0.08, 0.4); }
+    if(t > 1.3 && !this.c2){ this.c2 = 1; sfx.click(2600, 0.04, 0.3); }
+  }, start(){ this.c1 = this.c2 = 0; }, end(){ setStep(6); } },
+  ignition:{ dur:1.8, update(B, t){
+    const u = seg(t, 0, 0.6)*(1 - seg(t, 1.35, 1.8));
+    const ins = seg(t, 0.6, 0.85), turn = seg(t, 0.9, 1.15);
+    placeKey(B, P_IGN, turn*Math.PI/2*0.9, ins);
+    handOnKey(B, P_IGN, turn); const tgt = POSE.rightT.clone(); POSE.rightT = null; blendHand(B, u, tgt); if(u > 0.5) POSE.rightMode = 'pinch';
+    G.lookAt = u > 0.3 ? P_IGN : null;
+    if(t > 0.85 && !this.c1){ this.c1 = 1; sfx.click(2200, 0.04, 0.3); }
+    if(t > 1.15 && !S.keyOn){ S.keyOn = true; S.keyOnAt = G.t; S.stalled = false; sfx.prime(); sfx.click(1500, 0.05, 0.3); setHeadlight(B, 1); }
+  }, start(){ this.c1 = 0; }, end(){ G.keyInIgn = true; if(G.step === 6) setStep(7); } }
+};
+function gripOfNozzle(){ NOZ.g.updateMatrixWorld(true); return _g.copy(NOZ.g.userData.grip).add(_a.set(0.03, 0.02, 0.06)).applyMatrix4(NOZ.g.matrixWorld).clone(); }
+function nozzleHandDir(){ // hand around the grip: fingers wrap it, knuckles along its length
+  const B = G.bike; wquat(B.inner, _kq).invert(); NOZ.g.getWorldQuaternion(_q3); _q.copy(_kq).multiply(_q3);
+  POSE.rightFwd.set(-1, 0.1, 0.2).applyQuaternion(_q); POSE.rightLat.set(0, -1, 0).applyQuaternion(_q);
+}
+
+/* ================= audio ================= */
+let AC = null;
+const sfx = { ready:false, click(){}, thud(){}, prime(){}, clunk(){} };
+function initAudio(){
+  try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ return; }
+  const sr = AC.sampleRate;
+  const master = AC.createGain(); master.gain.value = 0.85; master.connect(AC.destination);
+  const comp = AC.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(master);
+  // one crossplane engine cycle (720°: firings at 0, 270, 450, 540) recorded at 1000 rpm, 8 cycles for variety
+  const cyc = 0.12, NC = 8, len = Math.floor(sr*cyc*NC), buf = AC.createBuffer(1, len, sr), d = buf.getChannelData(0);
+  const FIRE = [0, 270, 450, 540], cylAmp = [1, 0.93, 1.05, 0.97];
+  let seed = 7; const rnd = () => (seed = (seed*16807) % 2147483647)/2147483647;
+  for(let c = 0; c < NC; c++) for(let k = 0; k < 4; k++){
+    const t0 = (c + FIRE[k]/720)*cyc, a = cylAmp[k]*(0.9 + rnd()*0.2), s0 = Math.floor(t0*sr);
+    const f1 = 95 + rnd()*10, f2 = 230 + rnd()*30, tau = 0.011 + rnd()*0.003;
+    for(let i = 0; i < sr*0.06; i++){
+      const t = i/sr, e = Math.exp(-t/tau), j = (s0 + i) % len;
+      d[j] += a*e*(Math.sin(2*Math.PI*f1*t) + 0.55*Math.sin(2*Math.PI*f2*t + 1) + 0.35*(rnd()*2 - 1)) * (t < 0.0015 ? t/0.0015 : 1);
+    }
+  }
+  let mx = 0; for(let i = 0; i < len; i++) mx = Math.max(mx, Math.abs(d[i])); for(let i = 0; i < len; i++) d[i] /= mx;
+  const noise = AC.createBuffer(1, sr*2, sr), nd = noise.getChannelData(0); for(let i = 0; i < nd.length; i++) nd[i] = Math.random()*2 - 1;
+  const loop = (b) => { const s = AC.createBufferSource(); s.buffer = b; s.loop = true; s.start(); return s; };
+  // engine: clean layer + driven layer under load
+  const eng = loop(buf); eng.playbackRate.value = 0.01;
+  const body = AC.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 160; body.gain.value = 7; body.Q.value = 0.9;
+  const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.8;
+  const eGain = AC.createGain(); eGain.gain.value = 0;
+  eng.connect(body); body.connect(lp); lp.connect(eGain); eGain.connect(comp);
+  const shaper = AC.createWaveShaper(); const cv = new Float32Array(1024); for(let i = 0; i < 1024; i++){ const x = i/512 - 1; cv[i] = Math.tanh(x*3.2); } shaper.curve = cv;
+  const dGain = AC.createGain(); dGain.gain.value = 0; const dlp = AC.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 2400;
+  lp.connect(shaper); shaper.connect(dlp); dlp.connect(dGain); dGain.connect(comp);
+  // airbox / intake howl
+  const intake = loop(noise); const ibp = AC.createBiquadFilter(); ibp.type = 'bandpass'; ibp.Q.value = 2.2; const iGain = AC.createGain(); iGain.gain.value = 0;
+  intake.connect(ibp); ibp.connect(iGain); iGain.connect(comp);
+  // wind
+  const wind = loop(noise); const wlp = AC.createBiquadFilter(); wlp.type = 'lowpass'; wlp.frequency.value = 600; const wGain = AC.createGain(); wGain.gain.value = 0;
+  wind.connect(wlp); wlp.connect(wGain); wGain.connect(master);
+  // starter motor whine
+  const st = AC.createOscillator(); st.type = 'sawtooth'; st.frequency.value = 90; const sbp = AC.createBiquadFilter(); sbp.type = 'bandpass'; sbp.frequency.value = 1400; sbp.Q.value = 3; const sGain = AC.createGain(); sGain.gain.value = 0;
+  st.connect(sbp); sbp.connect(sGain); sGain.connect(comp); st.start();
+  // fuel flow
+  const flow = loop(noise); const fbp = AC.createBiquadFilter(); fbp.type = 'bandpass'; fbp.frequency.value = 700; fbp.Q.value = 0.8; const fGain = AC.createGain(); fGain.gain.value = 0;
+  flow.connect(fbp); fbp.connect(fGain); fGain.connect(master);
+  // grass rumble
+  const rum = loop(noise); const rlp = AC.createBiquadFilter(); rlp.type = 'lowpass'; rlp.frequency.value = 180; const rGain = AC.createGain(); rGain.gain.value = 0;
+  rum.connect(rlp); rlp.connect(rGain); rGain.connect(master);
+  const burst = (freq, dur, gain, type, q) => {
+    const s = AC.createBufferSource(); s.buffer = noise; const f = AC.createBiquadFilter(); f.type = type || 'bandpass'; f.frequency.value = freq; f.Q.value = q || 2;
+    const g = AC.createGain(); const t = AC.currentTime; g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  };
+  sfx.click = (f, dur, g) => burst(f, dur, g, 'bandpass', 4);
+  sfx.thud = g => burst(120, 0.25, g, 'lowpass', 1);
+  sfx.clunk = () => { burst(220, 0.12, 0.55, 'lowpass', 1); burst(1800, 0.03, 0.2, 'bandpass', 3); };
+  sfx.pop = () => { burst(400 + Math.random()*500, 0.06, 0.5 + Math.random()*0.4, 'bandpass', 1.2); };
+  sfx.prime = () => { const o = AC.createOscillator(); o.type = 'square'; o.frequency.value = 118; const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 520; const g = AC.createGain(); const t = AC.currentTime; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.06, t + 0.1); g.gain.setValueAtTime(0.06, t + 1.8); g.gain.linearRampToValueAtTime(0, t + 2.0); o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + 2.1); };
+  sfx.update = (dt) => {
+    const t = AC.currentTime, B = G.bike;
+    const rpm = S.engineOn ? S.rpm : S.cranking > 0 ? 260 + Math.sin(G.t*50)*40 : 0;
+    const on = S.engineOn || S.cranking > 0;
+    eng.playbackRate.setTargetAtTime(Math.max(0.05, rpm/1000), t, 0.02);
+    const load = S.engineOn ? clamp(S.thr*1.2, 0, 1) : 0;
+    const lim = S.limiter > 0 ? 0.35 : 1;
+    eGain.gain.setTargetAtTime(on ? (S.cranking > 0 && !S.engineOn ? 0.35 : (0.42 + load*0.25)*lim) : 0, t, 0.03);
+    dGain.gain.setTargetAtTime(S.engineOn ? load*0.22*lim + clamp((rpm - 9000)/5000, 0, 1)*0.08 : 0, t, 0.04);
+    lp.frequency.setTargetAtTime(500 + rpm*0.32 + load*1600, t, 0.04);
+    ibp.frequency.setTargetAtTime(300 + rpm*0.11, t, 0.05);
+    iGain.gain.setTargetAtTime(S.engineOn ? load*clamp(rpm/9000, 0, 1)*0.34 : 0, t, 0.05);
+    const v = B ? Math.abs(B.state.v) : 0;
+    wGain.gain.setTargetAtTime(Math.min(0.75, Math.pow(v/70, 2)*0.75), t, 0.1); wlp.frequency.setTargetAtTime(300 + v*14, t, 0.1);
+    sGain.gain.setTargetAtTime(S.cranking > 0 ? 0.06 : 0, t, 0.02); st.frequency.setTargetAtTime(60 + Math.min(S.cranking, 0.3)*120, t, 0.05);
+    fGain.gain.setTargetAtTime(G.filling ? 0.22 : 0, t, 0.05); fbp.frequency.setTargetAtTime(600 + S.fuel*30, t, 0.2);
+    rGain.gain.setTargetAtTime(B && G.surf === SURF.grass ? Math.min(0.5, v/20) : 0, t, 0.1);
+    // overrun crackle
+    if(S.engineOn && S.thr < 0.05 && rpm > 6000 && S.v > 10 && Math.random() < dt*5) sfx.pop();
+  };
+  sfx.ready = true;
+}
+
+/* ================= bike physics ================= */
+const PHY = {
+  m:281, g:9.81, h:0.62, b:0.70, L:WB, rr:0.33, rf:0.30,
+  primary:1.512, final:41/16, gears:[0, 2.600, 2.176, 1.842, 1.579, 1.381, 1.250],
+  Ie:0.085, idle:1250, redline:14000, clutchCap:240
+};
+const TQ_R = [0,1000,2000,3000,4000,5000,6000,7000,8000,9000,10000,11000,11500,12000,13000,13500,14000,14600];
+const TQ_N = [0,  45,  55,  62,  66,  70,  74,  80,  86,  95, 104,  111,  113,  112,  108,  104,   96,    0];
+function torque(rpm){ if(rpm <= 0) return 0; for(let i = 1; i < TQ_R.length; i++) if(rpm < TQ_R[i]){ const t = (rpm - TQ_R[i-1])/(TQ_R[i] - TQ_R[i-1]); return lerp(TQ_N[i-1], TQ_N[i], t); } return 0; }
+const ratio = g => g > 0 ? PHY.primary*PHY.gears[g]*PHY.final : 0;
+function shift(dir){
+  if(!S.keyOn) return;
+  const now = G.t; if(now - S.lastShift < 0.12) return;
+  const v = G.bike.state.v;
+  let ng = S.gear;
+  if(dir > 0) ng = S.gear === 0 ? 2 : (S.gear === 1 && Math.abs(v) < 0.8) ? 0 : Math.min(6, S.gear + 1); // half a click up from 1st finds neutral when stopped
+  else ng = S.gear === 0 ? 1 : Math.max(1, S.gear - 1);
+  if(ng === S.gear) return;
+  // quickshifter: up with the throttle open, auto-blip down; otherwise the clutch must be in (auto clutch does it)
+  const clutchIn = S.clutch > 0.6 || S.autoClutch || !S.engineOn;
+  const quick = S.engineOn && S.gear > 0 && ng > 0 && ((dir > 0 && S.thr > 0.2) || dir < 0);
+  if(!clutchIn && !quick && S.engineOn && S.gear > 0){ sfx.click(300, 0.06, 0.4); return; } // grinds, won't go
+  // protect the engine on a downshift
+  if(dir < 0 && ng > 0 && S.engineOn){ const nr = v/PHY.rr*60/(2*Math.PI)*ratio(ng); if(nr > PHY.redline + 300){ toast('', 'too fast for ' + ng, 0.8); return; } }
+  S.gear = ng; S.lastShift = now; S.shiftCut = quick ? 0.06 : 0; if(dir < 0 && quick) S.blip = 0.12;
+  if(S.autoClutch && !quick && S.engineOn) S.acPull = 0.22;
+  sfx.clunk();
+  if(G.bike) G.bike.state.gearTap = 0.18*(dir > 0 ? 1 : -1);
+  if(G.step === 8 && ng >= 1){ /* ready */ }
+}
+function crankEngine(dt){
+  // the starter only turns with the clutch in or in neutral, side stand up and fuel in the tank
+  if(!S.keyOn || S.engineOn) { S.cranking = 0; return; }
+  if(K.KeyR && G.phase === 'ride' && !G.act){
+    if(S.gear !== 0 && S.clutch < 0.6 && !S.autoClutch){ if(!S.warnedClutch){ S.warnedClutch = 1; toast('', 'pull the clutch or find neutral', 1.2); } S.cranking = 0; return; }
+    if(S.cranking === 0){ S.crankNeed = (S.coolant < 40 ? 0.9 : 0.45) + Math.random()*0.5; }
+    S.cranking += dt;
+    if(S.cranking > S.crankNeed && S.fuel > 0.05){ S.engineOn = true; S.stalled = false; S.rpm = 2600; S.cranking = 0; if(G.step === 7) setStep(8); sfx.thud(0.6); }
+  } else S.cranking = 0;
+}
+function engineStep(dt, B){
+  const s = B.state;
+  const thrTarget = S.thrIn;
+  // ride-by-wire smoothing
+  S.thr += (thrTarget - S.thr)*Math.min(1, dt*14);
+  // auto clutch: open when stopped / slow in gear, close with revs
+  let clutch;
+  const manual = !S.autoClutch && (K.ShiftLeft || K.ShiftRight);
+  if(S.autoClutch){
+    const wheelRpm = Math.abs(s.v)/PHY.rr*60/(2*Math.PI)*ratio(S.gear);
+    const want = S.gear === 0 ? 1 : 1 - smooth((Math.max(S.rpm, wheelRpm) - 1700)/(2600 + S.thr*1400 - 1700));
+    clutch = Math.max(want, S.acPull > 0 ? 1 : 0, K.ShiftLeft || K.ShiftRight ? 1 : 0);
+    if(S.acPull > 0) S.acPull -= dt;
+  } else clutch = manual ? 1 : 0;
+  S.clutch += (clutch - S.clutch)*Math.min(1, dt*(clutch > S.clutch ? 25 : 7));
+  if(S.blip > 0) S.blip -= dt;
+  if(S.shiftCut > 0) S.shiftCut -= dt;
+  // engine
+  let drive = 0; // N at the rear contact
+  if(S.engineOn){
+    const cold = clamp((60 - S.coolant)/40, 0, 1);
+    const idleT = PHY.idle + cold*450;
+    let thrEff = S.thr;
+    const idleAir = clamp(0.25 + (idleT - S.rpm)*0.002, 0, 0.45); thrEff = Math.max(thrEff, idleAir);
+    if(S.blip > 0) thrEff = Math.max(thrEff, 0.45);
+    if(S.limiter > 0){ S.limiter -= dt; thrEff = 0; }
+    if(S.rpm > PHY.redline){ S.limiter = 0.05; }
+    if(S.shiftCut > 0) thrEff = 0;
+    if(S.tcCut) thrEff *= 1 - S.tcCut;
+    if(S.fuel <= 0){ thrEff = 0; if(S.rpm < 900){ S.engineOn = false; S.stalled = true; toast('OUT OF FUEL', '', 2); } }
+    const Te = torque(S.rpm)*thrEff - (1 - thrEff)*(9 + S.rpm*0.0028) - 3 - S.rpm*0.0009;
+    const Rt = ratio(S.gear);
+    const wheelRpm = s.v/PHY.rr*60/(2*Math.PI)*Rt;
+    let Tc = 0;
+    if(S.gear > 0){
+      const cap = PHY.clutchCap*(1 - S.clutch);
+      const diff = S.rpm - wheelRpm;
+      if(S.clutch < 0.04 && Math.abs(diff) < 250){ // locked: engine turns with the wheel
+        Tc = Te; S.rpm = Math.max(0, wheelRpm);
+      } else { Tc = clamp(diff*0.6, -cap, cap); S.rpm += (Te - Tc)/PHY.Ie*dt*60/(2*Math.PI); }
+      drive = Tc*Rt*0.92/PHY.rr;
+    } else S.rpm += Te/PHY.Ie*dt*60/(2*Math.PI);
+    S.rpm = Math.max(0, S.rpm);
+    if(S.rpm < 650 && S.clutch < 0.5 && S.gear > 0){ S.engineOn = false; S.stalled = true; toast('STALLED', 'hold R to restart', 1.6); }
+    S.fuel = Math.max(0, S.fuel - (0.00012 + thrEff*S.rpm/13500*0.016)*dt);
+    S.coolant = Math.min(88 + S.thr*6, S.coolant + dt*(0.7 + S.thr*0.6) - (s.v > 15 ? dt*0.15 : 0));
+  } else {
+    S.rpm = Math.max(0, S.rpm - dt*6000);
+    S.coolant = Math.max(21, S.coolant - dt*0.02);
+    if(S.gear > 0 && S.clutch < 0.3 && Math.abs(s.v) > 0.5){ const wheelRpm = s.v/PHY.rr*60/(2*Math.PI)*ratio(S.gear); drive = -(12 + wheelRpm*0.004)*ratio(S.gear)/PHY.rr*0.9; S.rpm = wheelRpm; } // push-starting is possible too
+  }
+  return drive;
+}
+function bikeStep(dt, B, inp){
+  const s = B.state, P = PHY, g = P.g;
+  let drive = engineStep(dt, B);
+  if(!S.engineOn && S.gear > 0 && S.clutch < 0.2 && S.keyOn && s.v > 4 && S.fuel > 0){ S.engineOn = true; S.stalled = false; } // bump start
+  const surf = G.surf = surfaceAt(s.x, s.z);
+  const mu = surf.mu;
+  const v = s.v;
+  // longitudinal
+  const aPrev = s.aLong || 0;
+  const Nr = clamp(P.m*g*(1 - P.b/P.L) + P.m*aPrev*P.h/P.L, 0, P.m*g), Nf = P.m*g - Nr;
+  // traction control / wheelie control
+  let tcCut = 0;
+  const latUse = Math.min(0.98, Math.abs(Math.tan(s.lean))/mu);
+  const driveMax = mu*Nr*Math.sqrt(Math.max(0.02, 1 - latUse*latUse));
+  S.tcActive = false;
+  if(drive > driveMax){ if(S.tc){ tcCut = clamp((drive - driveMax)/drive + 0.05, 0, 1); S.tcActive = true; drive = driveMax; } else { s.spin = (s.spin || 0) + dt*3; drive = driveMax*0.85; } }
+  else s.spin = Math.max(0, (s.spin || 0) - dt*4);
+  if(S.tc && s.pitch > 4*DEG){ tcCut = Math.max(tcCut, clamp((s.pitch - 4*DEG)/(8*DEG), 0, 1)); S.tcActive = true; }
+  S.tcCut = S.tcCut ? lerp(S.tcCut, tcCut, Math.min(1, dt*20)) : tcCut;
+  // brakes (ABS keeps the wheels turning; the front can't lift the rear more than a little)
+  const bf = inp.bf, br = inp.br;
+  const absF = Math.min(mu*Nf + mu*P.m*Math.abs(aPrev)*P.h/P.L*0.6, P.m*g*1.12) * Math.sqrt(Math.max(0.05, 1 - latUse*latUse));
+  let Fb = bf*Math.min(P.m*g*1.18, absF) + br*Math.min(P.m*g*0.42, mu*Nr*0.95);
+  if(Math.abs(v) < 0.05 && (bf > 0.1 || br > 0.1)) Fb = 0;
+  const drag = 0.5*1.2*lerp(0.44, 0.31, POSE.tuck)*v*Math.abs(v);
+  const roll = surf.crr*P.m*g*Math.sign(v)*Math.min(1, Math.abs(v)*2);
+  let F = drive - drag - roll - Math.sign(v)*Fb;
+  // slope
+  const ahead = groundY(s.x + Math.sin(s.h)*0.7, s.z + Math.cos(s.h)*0.7), behind = groundY(s.x - Math.sin(s.h)*0.7, s.z - Math.cos(s.h)*0.7);
+  const slope = Math.atan2(ahead - behind, 1.4); F -= P.m*g*Math.sin(slope);
+  const meff = P.m + 18;
+  let a = F/meff;
+  let nv = v + a*dt;
+  if(Math.abs(v) < 0.6 && Math.sign(nv) !== Math.sign(v) && v !== 0 && drive <= 0) nv = 0;
+  if(nv < 0) nv = Math.max(nv, -0.5); // no reverse gear; it can only roll back a little
+  if(Fb > 0 && Math.abs(nv) < 0.15 && drive <= Fb) nv = 0;
+  s.aLong = lerp(aPrev, (nv - v)/dt, Math.min(1, dt*12));
+  s.v = nv;
+  // wheelie / stoppie pitch about the contact patch
+  const I = P.m*(P.h*P.h + P.b*P.b)*1.15;
+  const cg_h = P.h*Math.cos(s.pitch) + P.b*Math.sin(s.pitch), cg_b = P.b*Math.cos(s.pitch) - P.h*Math.sin(s.pitch);
+  const tq = drive*cg_h - P.m*g*cg_b;
+  if(s.pitch > 0 || tq > 0){ s.pitchV += tq/I*dt; s.pitchV *= 1 - dt*1.2; s.pitch += s.pitchV*dt; if(s.pitch < 0){ s.pitch = 0; if(s.pitchV < -1.2) sfx.thud(Math.min(0.8, -s.pitchV*0.25)); s.pitchV = 0; } }
+  if(s.pitch > 72*DEG){ startCrash('Looped it'); return; }
+  // fork dive and squat (visual)
+  const diveT = clamp(-s.aLong/(g*1.1), -0.3, 1)*0.045;
+  s.dive += (diveT - s.dive)*Math.min(1, dt*10);
+  // lateral: the rider asks for lean, the bike rolls toward it; yaw follows lean (coordinated turn)
+  const av = Math.abs(nv);
+  const leanMax = Math.min(56*DEG, Math.atan(mu*0.96), Math.atan(av*av/(g*2.6)));
+  const tgt = inp.lean*leanMax;
+  const w = av < 5 ? 2.4 + av*0.3 : 4.3 - 1.9*clamp((av - 30)/60, 0, 1);
+  const leanA = w*w*(tgt - s.lean) - 2*0.9*w*s.leanV;
+  s.leanV += leanA*dt; s.lean += s.leanV*dt;
+  let yaw;
+  const kin = smooth((av - 1.0)/5);
+  const steerLow = inp.lean*32*DEG*(1 - kin);
+  if(av > 0.05) yaw = lerp(av*Math.tan(steerLow)/P.L, g*Math.tan(s.lean)/Math.max(av, 1), kin);
+  else yaw = 0;
+  s.yawRate = yaw;
+  s.h += yaw*dt*Math.sign(nv || 1);
+  // handlebar angle (kinematic + a hint of countersteer)
+  const steerVis = av > 0.3 ? Math.atan(yaw*P.L/Math.max(av, 0.3)) : inp.lean*0.45;
+  s.steer += (clamp(steerVis - leanA*0.0025, -0.6, 0.6) - s.steer)*Math.min(1, dt*12);
+  // grip: lean beyond what the tyres can hold, or scraping hard parts
+  const latG = Math.abs(Math.tan(s.lean));
+  const longG = Math.abs(s.aLong)/g;
+  const used = Math.hypot(latG, longG*0.9) / mu;
+  if(av > 3 && used > 1.12){ startCrash(surf === SURF.grass ? 'Lost the front on the grass' : 'Lowsided'); return; }
+  if(Math.abs(s.lean) > 58*DEG && av > 2){ startCrash('Dragged the fairing'); return; }
+  // low speed: lean falls in unless moving — a foot goes down
+  if(av < 1.2) { s.lean *= 1 - dt*4; s.leanV *= 1 - dt*4; }
+  // move
+  const ox = s.x, oz = s.z;
+  s.x += Math.sin(s.h)*nv*dt; s.z += Math.cos(s.h)*nv*dt;
+  // world edges and the station walls
+  s.x = clamp(s.x, TD.x0 + 5, TD.x0 + TD.w*TD.cell - 5); s.z = clamp(s.z, TD.z0 + 5, TD.z0 + TD.h*TD.cell - 5);
+  for(const bx of BOXES){
+    if(s.x > bx.x0 - 0.45 && s.x < bx.x1 + 0.45 && s.z > bx.z0 - 0.1 && s.z < bx.z1 + 0.1){
+      if(av > 7){ s.x = ox; s.z = oz; startCrash('Hit the ' + (bx === BOXES[0] || bx === BOXES[1] ? 'shop' : 'island')); return; }
+      s.x = ox; s.z = oz; s.v = 0;
+    }
+  }
+  s.y = groundY(s.x, s.z);
+  s.pitchGround = slope;
+  // wheels
+  s.wf -= nv/P.rf*dt; s.wr -= (nv/P.rr + (s.spin || 0)*10)*dt;
+  S.v = nv; S.odo += Math.abs(nv)*dt/1000; S.trip += Math.abs(nv)*dt/1000;
+}
+function startCrash(why){
+  const B = G.bike, s = B.state;
+  G.phase = 'crash'; G.crash = { t:0, why, v:s.v, dir:Math.sign(s.lean || 1), spin:(Math.random() - 0.5)*2, camFrom:camera.position.clone() };
+  S.engineOn = false; S.cranking = 0; S.thr = 0;
+  sfx.thud(1); sfx.click(500, 0.6, 0.6);
+  R.root.visible = false;
+  toast('CRASHED', why + ' · R to pick the bike up', 3);
+}
+function crashStep(dt){
+  const B = G.bike, s = B.state, c = G.crash; c.t += dt;
+  s.lean += (c.dir*88*DEG - s.lean)*Math.min(1, dt*5);
+  s.v *= Math.pow(0.25, dt); if(Math.abs(s.v) < 0.3) s.v = 0;
+  s.h += c.spin*dt*Math.min(1, Math.abs(s.v)/10);
+  s.x += Math.sin(s.h)*s.v*dt; s.z += Math.cos(s.h)*s.v*dt; s.y = groundY(s.x, s.z) - 0.12*smooth(c.t*2);
+  s.pitch = 0; s.pitchV = 0;
+}
+function pickUp(){
+  const B = G.bike, s = B.state;
+  // back onto the circuit, pointing the right way
+  let best = 0, bd = 1e18; for(let i = 0; i < CL.length; i++){ const d = (CL[i].x - s.x)**2 + (CL[i].z - s.z)**2; if(d < bd){ bd = d; best = i; } }
+  const a = CL[best], b = CL[(best + 3) % CL.length];
+  if(bd < 40*40 && surfaceAt(s.x, s.z) !== SURF.grass){ /* stay */ } else { s.x = a.x; s.z = a.z; }
+  s.h = Math.atan2(b.x - a.x, b.z - a.z);
+  s.lean = 0; s.leanV = 0; s.v = 0; s.y = groundY(s.x, s.z); s.pitch = 0;
+  S.gear = 0; S.rpm = 0; S.stalled = true;
+  G.phase = 'ride'; R.root.visible = true; toast('', 'tip-over sensor cut the engine · hold R to start', 2.2);
+}
+
+/* ================= boot ================= */
+function boot(){
+  TD = got.meta; CL = TD.center.map(p => new V3(p[0], p[1], p[2]));
+  const hb = got.hbin; HQ = new Uint16Array(hb, 0, TD.w*TD.h); DIST = new Uint8Array(hb, TD.w*TD.h*2, TD.w*TD.h);
+  if(hb.byteLength >= TD.w*TD.h*4) ROADMASK = new Uint8Array(hb, TD.w*TD.h*3, TD.w*TD.h);
+  CONN_H0 = heightAt(CONN.x0, CONN.z);
+  cutTrack(got.track.scene);
+  got.track.scene.traverse(o => { if(o.isMesh){ o.receiveShadow = true; const ms = Array.isArray(o.material) ? o.material : [o.material]; ms.forEach(m => { if(m.map) m.map.anisotropy = renderer.capabilities.getMaxAnisotropy(); if(m.isMeshStandardMaterial){ m.envMapIntensity = 0.35; } }); } });
+  scene.add(got.track.scene);
+  setupStation(got.station);
+  const src = got.r1.scene; tuneBikeMaterials(src);
+  for(let i = 0; i < 3; i++){
+    const B = makeBike(src, i);
+    const s = B.state; s.x = bikeParkX(i); s.z = BIKE_Z; s.h = -Math.PI/2; s.y = PAD.y; s.stand = 1;
+    placeBike(B);
+  }
+  setupRider(got.rider);
+  buildProps();
+  pumpPoints(1); NOZ.g.position.copy(NOZ.holster); NOZ.g.quaternion.copy(NOZ_REST_Q); updateHose();
+  // the other two pumps get a static nozzle so their holsters aren't empty
+  [0, 2].forEach(i => { const c = NOZ.g.clone(); const h = stWorld(PUMPS_MX[i] - 0.7, 1.18, PUMP_FACE_MZ + 0.11); c.position.copy(h); c.quaternion.copy(NOZ_REST_Q); scene.add(c); });
+  // compile every shader now so nothing stalls mid-ride
+  R.root.visible = true; BIKES[1].pitchPivot.children[0].add(R.root); placeBike(BIKES[1]); BIKES[1].root.updateMatrixWorld(true);
+  KEY.visible = true; renderer.compile(scene, camera); KEY.visible = false;
+  BIKES[1].pitchPivot.children[0].remove(R.root); R.root.visible = false;
+  $('loadTxt').textContent = 'Ready.';
+  $('startBtn').disabled = false;
+  window.__moto = { G, S, BIKES, R, NOZ, POSE, startMount, startAct, setStep, groundY, ACTS, KEY, scene, renderer, camera, FOOT };
+  if(/[?&]auto=1/.test(location.search)) start();
+}
+function start(){
+  $('menu').style.display = 'none';
+  if(!AC) initAudio(); else if(AC.state === 'suspended') AC.resume();
+  G.phase = 'foot'; $('steps').style.display = 'block'; setStep(0); $('dot').style.display = 'block';
+  $('hint').style.display = 'block'; $('hint').innerHTML = 'Click to look around · <kbd>WASD</kbd> walk · pick an R1 and press <kbd>E</kbd>';
+  setTimeout(() => { $('hint').style.display = 'none'; }, 9000);
+  renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock();
+}
+$('startBtn').addEventListener('click', start);
+
+/* ================= per-frame ================= */
+const _cam = new V3(), _look = new V3(), _up = new V3();
+let lastT = performance.now()/1000, dashT = 0;
+const FIXED_DT = /[?&]fixed=1/.test(location.search) ? 0.05 : 0; // headless tests
+function footStep(dt){
+  const sens = 0.0022;
+  FOOT.h -= G.mouse.dx*sens; FOOT.pitch = clamp(FOOT.pitch - G.mouse.dy*sens, -1.3, 1.2);
+  let f = (K.KeyW ? 1 : 0) - (K.KeyS ? 1 : 0), r = (K.KeyD ? 1 : 0) - (K.KeyA ? 1 : 0);
+  const sp = K.ShiftLeft ? 4.2 : 1.6;
+  const len = Math.hypot(f, r) || 1; f /= len; r /= len;
+  // camera looks along -z when h=0 in three.js; FOOT.h is the camera yaw
+  const fx = -Math.sin(FOOT.h), fz = -Math.cos(FOOT.h);
+  const nx = FOOT.x + (fx*f - fz*r)*sp*dt, nz = FOOT.z + (fz*f + fx*r)*sp*dt;
+  let blocked = false;
+  for(const bx of BOXES) if(nx > bx.x0 - 0.3 && nx < bx.x1 + 0.3 && nz > bx.z0 - 0.3 && nz < bx.z1 + 0.3) blocked = true;
+  for(const B of BIKES){ if(Math.hypot(B.state.x - nx, B.state.z - nz) < 0.75) blocked = true; }
+  if(!blocked){ FOOT.x = nx; FOOT.z = nz; }
+  if(f || r) FOOT.bob += dt*sp*3.2;
+  FOOT.y = groundY(FOOT.x, FOOT.z);
+  camera.position.set(FOOT.x, FOOT.y + 1.68 + Math.sin(FOOT.bob*2)*0.025, FOOT.z);
+  camera.rotation.set(FOOT.pitch, FOOT.h, 0);
+  const nb = nearestBike();
+  if(nb && nb.d < 2.2) prompt('<kbd>E</kbd> get on the R1<small>bike #' + (nb.B.idx + 1) + ' · parked on its side stand</small>');
+  else prompt(null);
+}
+function mountStep(dt){
+  G.mt += dt; const B = G.bike, s = B.state, u = smooth(G.mt/1.3);
+  // the rider lifts the bike off the side stand, then flicks the stand up
+  s.stand = 1 - smooth(G.mt/0.9);
+  if(G.mt > 0.9 && !G.standClack){ G.standClack = true; sfx.click(900, 0.1, 0.45); }
+  POSE.feetDown = 1; POSE.tuck = 0; POSE.hang = 0; POSE.reach = 0;
+  placeBike(B); B.root.updateMatrixWorld(true); poseRider(B);
+  const eye = riderEye(B, new V3());
+  camera.position.lerpVectors(_a.set(G.mountFrom.x, G.mountFrom.y, G.mountFrom.z), eye, u);
+  const yawTo = s.h + Math.PI;
+  let dy = ((yawTo - G.mountFrom.h) % (2*Math.PI) + 3*Math.PI) % (2*Math.PI) - Math.PI;
+  camera.rotation.set(lerp(G.mountFrom.p, -0.28, u), G.mountFrom.h + dy*u, 0);
+  if(G.mt >= 1.35){ s.stand = 0; finishMount(); G.looking.yaw = 0; G.looking.pitch = 0; }
+}
+// first-person eye: low over the back of the tank (fuel cap at the bottom of the view, bars and dash, road ahead)
+const EYE = new V3(0, 1.24, -0.02);  // chest-cam height, like a GoPro on the jacket
+function riderEye(B, out){
+  _e.copy(EYE); _e.x += POSE.hang*0.06 + POSE.reach*0.05; _e.y -= POSE.tuck*0.07; _e.z -= POSE.tuck*0.05;
+  return bikeLocalToWorld(B, _e, out);
+}
+function rideStep(dt){
+  const B = G.bike, s = B.state;
+  // inputs
+  const gp = pad();
+  const leanIn = clamp(((K.KeyD || K.ArrowRight) ? 1 : 0) - ((K.KeyA || K.ArrowLeft) ? 1 : 0) + (gp ? gp.lean : 0), -1, 1);
+  // right = lean right; our lean angle is + to the left
+  S.leanIn += (-leanIn - S.leanIn)*Math.min(1, dt*(Math.abs(-leanIn) > Math.abs(S.leanIn) ? 3.2 : 4.5));
+  const canRide = G.step >= 8 && !G.act;
+  S.thrIn = canRide ? Math.max(K.KeyW ? 1 : 0, gp ? gp.thr : 0) : (G.step === 8 || G.step === 7 ? (K.KeyW ? 1 : 0) : 0);
+  if(G.act) S.thrIn = 0;
+  if(gp){ if(gp.up && !padUp) shift(1); if(gp.dn && !padDn) shift(-1); padUp = gp.up; padDn = gp.dn; }
+  const inp = { lean: S.leanIn, bf: Math.max((K.KeyS || K.ArrowDown && 0) ? 1 : 0, gp ? gp.brk : 0), br: Math.max(K.Space ? 1 : 0, gp ? gp.rear : 0) };
+  if(G.step < 8) { inp.bf = 1; inp.lean = 0; }
+  crankEngine(dt);
+  // fill-up (hold F with the nozzle in)
+  if(G.chain && !G.act && G.queue.length){
+    if(G.chainWait > 0) G.chainWait -= dt;
+    else if(G.queue[0] === 'FILL'){ if(G.step >= 4){ G.queue.shift(); G.chainWait = 0.5; } }
+    else { const n = G.queue.shift(); startAct(n); if(!G.queue.length) G.chain = false; }
+  }
+  G.filling = false;
+  if(G.step === 3 && !G.act && S.nozzleIn && (G.chain || K.KeyF)){
+    if(S.fuel < 17){ G.filling = true; const add = Math.min(17 - S.fuel, dt*2.4); S.fuel += add; S.filled += add; if(S.fuel >= 17){ S.fuel = 17; G.fullAt = G.t; sfx.click(500, 0.1, 0.6); toast('FULL', 'the nozzle clicked off', 1.6); setStep(4); } }
+  }
+  if(G.step === 3 && S.filled > 0.4 && !K.KeyF && !G.filling && !G.fillHint){ G.fillHint = 1; }
+  // physics, 4 sub-steps
+  const n = 4, h = dt/n;
+  for(let i = 0; i < n && G.phase === 'ride'; i++) bikeStep(h, B, inp);
+  if(G.phase !== 'ride') return;
+  // body language
+  const av = Math.abs(s.v);
+  POSE.tuck += ((av > 38 && S.thr > 0.5 ? 1 : 0) - POSE.tuck)*Math.min(1, dt*2);
+  POSE.hang += (clamp(-s.lean/(45*DEG), -1, 1)*smooth((av - 8)/10) - POSE.hang)*Math.min(1, dt*3);
+  POSE.feetDown += ((av < 0.9 ? 1 : 0) - POSE.feetDown)*Math.min(1, dt*(av < 0.9 ? 3 : 6));
+  if(!G.act && POSE.reach > 0) POSE.reach = Math.max(0, POSE.reach - dt*2);
+  // levers, throttle, gear lever
+  B.brakeLever.rotation.y = -inp.bf*0.32; B.clutchLever.rotation.y = S.clutch*0.42*(S.autoClutch && !(K.ShiftLeft || K.ShiftRight) ? 0 : 1);
+  B.throttle.rotation.x = -S.thr*0.7;
+  if(s.gearTap){ B.gearLever.rotation.x = s.gearTap; s.gearTap *= Math.pow(0.001, dt); if(Math.abs(s.gearTap) < 0.005) s.gearTap = 0; }
+  // brake light
+  if(B.mat.Taillight && S.keyOn) B.mat.Taillight.emissiveIntensity = (inp.bf > 0.1 || inp.br > 0.1) && G.step >= 8 ? 4 : 1.2;
+  // the step after starting
+  if(G.step === 8 && av > 3) setStep(9);
+  if(!S.engineOn && S.stalled && G.step >= 8 && !G.stallToast){ G.stallToast = 1; }
+  // action
+  POSE.rightT = null; POSE.rightU = 1; POSE.rightMode = 'grip'; G.lookAt = null;
+  if(G.act){ const A = ACTS[G.act.name]; G.act.t += dt; A.update.call(A, B, Math.min(G.act.t, A.dur)); if(G.act.t >= A.dur){ const a = G.act; G.act = null; if(A.end) A.end(); } }
+  else if(S.nozzleIn){ // holding the nozzle in the tank
+    const f = ACTS.takeNozzle.fillPose(B, new V3(), new Q4()); NOZ.g.position.copy(f.p); NOZ.g.quaternion.copy(f.q);
+    POSE.rightT = gripOfNozzle(); nozzleHandDir(); POSE.rightMode = 'grip'; G.lookAt = FILL_VIEW.copy(B.capAt).add(_e.set(0.2, 0.02, 0.02));
+    NOZ.trigger.position.z = G.filling ? -0.03 : -0.045;
+  } else if(G.keyInIgn || S.keyOn){ placeKey(B, P_IGN, S.keyOn ? Math.PI/2*0.9 : 0, 1); }
+  if(G.step === 7 && K.KeyR && !S.engineOn) POSE.rightMode = 'grip';
+  if(NOZ.g) updateHose();
+  // prompts
+  const st = G.step;
+  let pr = null;
+  if(G.chain && st < 7) pr = null;
+  else if(!G.act){
+    if(st === 1) pr = '<kbd>F</kbd> unlock the fuel cap<small>fuel ' + S.fuel.toFixed(1) + ' L · the reserve light is on</small>';
+    else if(st === 2) pr = '<kbd>G</kbd> take the nozzle<small>95 octane</small>';
+    else if(st === 3) pr = 'hold <kbd>F</kbd> to fill' + (S.filled > 0.3 ? ' · <kbd>G</kbd> stop and hang up' : '') + '<small>17 L tank</small>';
+    else if(st === 4) pr = '<kbd>G</kbd> hang the nozzle back up';
+    else if(st === 5) pr = '<kbd>F</kbd> close the cap and take the key';
+    else if(st === 6) pr = '<kbd>K</kbd> key in the ignition, turn it ON';
+    else if(st === 7) pr = S.cranking > 0 ? 'cranking…' : 'hold <kbd>R</kbd> — starter<small>' + (G.t - S.keyOnAt < 2.6 ? 'wait for the dash check…' : 'in neutral, side stand up') + '</small>';
+    else if(st === 8) pr = (S.gear === 0 ? '<kbd>Q</kbd> click down into 1st' : '<kbd>W</kbd> throttle · <kbd>A</kbd><kbd>D</kbd> lean') + '<small>cold engine — the idle is high until it warms up</small>';
+  }
+  if(S.stalled && !S.engineOn && st >= 8) pr = 'hold <kbd>R</kbd> to restart';
+  prompt(pr);
+  // pump readout
+  const pumpShow = st === 3 || (st === 4 && G.t - (G.fullAt || 0) < 3);
+  $('pump').style.display = pumpShow ? 'block' : 'none';
+  if(pumpShow){ $('pumpL').textContent = S.filled.toFixed(2) + ' L'; $('pumpP').textContent = (S.filled*52.4).toFixed(2) + ' ₺ · 95 OCTANE'; $('pumpBar').style.width = (S.fuel/17*100).toFixed(1) + '%'; }
+}
+function cameraStep(dt){
+  const B = G.bike; if(!B) return;
+  const s = B.state;
+  const sens = 0.0022;
+  G.looking.yaw = clamp(G.looking.yaw - G.mouse.dx*sens, -1.9, 1.9);
+  G.looking.pitch = clamp(G.looking.pitch - G.mouse.dy*sens, -1.0, 0.9);
+  if(Math.abs(s.v) > 8 && !G.mouse.dx && !G.mouse.dy){ G.looking.yaw *= 1 - dt*1.2; G.looking.pitch *= 1 - dt*1.2; }
+  RIDER_CLIP.constant = 1e6;
+  if(G.cam >= 2 && G.dbgCam){ // test views
+    bikeLocalToWorld(B, _cam.copy(G.dbgCam), camera.position); bikeLocalToWorld(B, _look.copy(G.dbgLook || _e.set(0, 0.9, 0)), _look); camera.up.set(0,1,0); camera.lookAt(_look); R.headMeshes.forEach(m => m.visible = true); camera.near = 0.03; camera.fov = 50; camera.updateProjectionMatrix(); return;
+  }
+  if(G.phase === 'crash' || G.cam === 1){
+    // chase camera
+    const back = G.phase === 'crash' ? 5.5 : 3.6, up = G.phase === 'crash' ? 2.4 : 1.5;
+    const yaw = s.h + G.looking.yaw;
+    _cam.set(s.x - Math.sin(yaw)*back, s.y + up, s.z - Math.cos(yaw)*back);
+    _cam.y = Math.max(_cam.y, groundY(_cam.x, _cam.z) + 0.4);
+    if(!G.chasePos) G.chasePos = _cam.clone(); G.chasePos.lerp(_cam, Math.min(1, dt*6));
+    camera.position.copy(G.chasePos);
+    _look.set(s.x, s.y + 0.9, s.z); camera.lookAt(_look);
+    camera.rotation.z += -s.lean*0.12*(G.phase === 'crash' ? 0 : 1);
+    R.headMeshes.forEach(m => m.visible = true);
+    camera.near = 0.03; camera.fov = 66; camera.updateProjectionMatrix();
+    return;
+  }
+  R.headMeshes.forEach(m => m.visible = false);
+  bikeDirToWorld(B, _f.set(0, 0, -1), _f); bikeLocalToWorld(B, _g.set(0, 0, EYE.z + 0.03), _g); RIDER_CLIP.setFromNormalAndCoplanarPoint(_f, _g);
+  const eye = riderEye(B, _cam);
+  // road buzz and engine vibration
+  const av = Math.abs(s.v), surf = G.surf || SURF.track;
+  const buzz = (av*0.00008*surf.bump + (S.engineOn ? S.rpm*0.0000009 : 0));
+  eye.x += (Math.random() - 0.5)*buzz; eye.y += (Math.random() - 0.5)*buzz; eye.z += (Math.random() - 0.5)*buzz;
+  camera.position.copy(eye);
+  // look: bike heading, a little down at the road; head stays straighter than the bike (riders level their eyes)
+  G.sceneLook = lerp(G.sceneLook || 0, G.chain || G.act ? 1 : 0, Math.min(1, dt*1.5));
+  let yaw = s.h + Math.PI + G.looking.yaw, pitch = -0.36 - G.sceneLook*0.16 + POSE.tuck*0.06 + G.looking.pitch + s.pitch*0.9 - s.dive*1.5;
+  if(G.lookAt){ // glance at what the hand is doing
+    const L = G.lookAt.isVector3 && G.lookAt === NOZ.holster ? NOZ.holster : bikeLocalToWorld(B, _d.copy(G.lookAt), _d);
+    const dx = L.x - eye.x, dy = L.y - eye.y, dz = L.z - eye.z;
+    const ty = Math.atan2(-dx, -dz), tp = Math.atan2(dy, Math.hypot(dx, dz));
+    G.glance = Math.min(1, (G.glance || 0) + dt*2.5);
+    let dyaw = ((ty - yaw) % (2*Math.PI) + 3*Math.PI) % (2*Math.PI) - Math.PI;
+    yaw += dyaw*smooth(G.glance)*0.45; pitch = lerp(pitch, tp, smooth(G.glance)*0.4);
+  } else G.glance = Math.max(0, (G.glance || 0) - dt*2);
+  camera.rotation.set(pitch, yaw, s.lean*0.7);
+  camera.near = 0.05; camera.fov = 86 + clamp((av - 30)/60, 0, 1)*6; camera.updateProjectionMatrix();
+}
+function frame(){
+  requestAnimationFrame(frame);
+  const now = performance.now()/1000; let dt = Math.min(0.05, now - lastT); lastT = now;
+  if(FIXED_DT) dt = FIXED_DT;
+  G.t += dt;
+  if(G.phase === 'foot') footStep(dt);
+  else if(G.phase === 'mount') mountStep(dt);
+  else if(G.phase === 'ride'){ rideStep(dt); }
+  else if(G.phase === 'crash'){ crashStep(dt); }
+  const B = G.bike;
+  if(B && G.phase !== 'mount'){ placeBike(B); B.root.updateMatrixWorld(true); if(G.phase === 'ride') poseRider(B); cameraStep(dt); }
+  G.mouse.dx = G.mouse.dy = 0;
+  // headlight follows the bike
+  if(B){ B.root.updateMatrixWorld(true); bikeLocalToWorld(B, _a.set(0, 0.78, -0.86), HEADLAMP.position); bikeLocalToWorld(B, _b.set(0, 0.1, -20), HEADLAMP.target.position); }
+  // dash at ~25 fps
+  dashT += dt;
+  if(B && S.keyOn && dashT > 0.04){ dashT = 0; drawDash(B.dash, S, G.t); const m = $('dashMirror'); if(m.style.display === 'block'){ m.getContext('2d').drawImage(B.dash.cv, 0, 0); } }
+  // sun shadow around the camera
+  const cx = camera.position.x, cz = camera.position.z;
+  sun.target.position.set(Math.round(cx), PAD.y, Math.round(cz)); sun.position.copy(sun.target.position).addScaledVector(SUNDIR, 300);
+  sky.position.copy(camera.position);
+  if(toastT > 0){ toastT -= dt; if(toastT <= 0) $('toast').style.display = 'none'; }
+  if(sfx.ready) sfx.update(dt);
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
