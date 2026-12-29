@@ -288,11 +288,22 @@ const PEG_R = new V3(0.25, 0.44, 0.345), PEG_L = new V3(-0.25, 0.44, 0.345);
 const STEER_PARTS = /Front_Forks_and_Handle_Bars|Front_Fender|Front_Wheel|Clutch_Lever|Front_Brake|Throttle|Hazards|Highbeam|Horn_Switch|Indicator_Switch|Lights_Switches|Modes_|Menu_Select|Killswitch/;
 const FWHEEL = /Front_Wheel/, RWHEEL = /Rear_Wheel/;
 const WB = 1.405;
-// metallic blue paint: the livery texture under a metallic base and a glossy clear coat
+// metallic blue paint: the livery under a bright candy-blue metallic base, a metal-flake sparkle and a glossy clear coat
 const PAINT = new Map();
+let FLAKE = null;
+function flakeTex(){
+  if(FLAKE) return FLAKE;
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), im = x.createImageData(256, 256);
+  for(let i = 0; i < 256*256; i++){ const a = Math.random()*Math.PI*2, r = Math.random()*0.55; im.data[i*4] = 128 + Math.cos(a)*r*127; im.data[i*4+1] = 128 + Math.sin(a)*r*127; im.data[i*4+2] = 255; im.data[i*4+3] = 255; }
+  x.putImageData(im, 0, 0);
+  FLAKE = new THREE.CanvasTexture(c); FLAKE.wrapS = FLAKE.wrapT = THREE.RepeatWrapping; FLAKE.repeat.set(64, 64);
+  return FLAKE;
+}
 function paintFor(m){
+  if(/[?&]paint=0/.test(location.search)) return m;
   if(!PAINT.has(m)){
-    const p = new THREE.MeshPhysicalMaterial({ map:m.map, normalMap:m.normalMap || null, color:new THREE.Color(1.08, 1.14, 1.5), metalness:0.62, roughness:0.32, clearcoat:1, clearcoatRoughness:0.06, envMapIntensity:1.5 });
+    const p = new THREE.MeshPhysicalMaterial({ map:m.map, color:new THREE.Color(1.25, 1.55, 3.1), metalness:0.9, roughness:0.3,
+      normalMap:flakeTex(), normalScale:new THREE.Vector2(0.18, 0.18), clearcoat:1, clearcoatRoughness:0.04, envMapIntensity:2.2 });
     p.name = m.name; PAINT.set(m, p);
   }
   return PAINT.get(m);
@@ -306,7 +317,7 @@ function tuneBikeMaterials(root){
     const n = m.name || '';
     if(m.map) m.map.anisotropy = 8;
     m.envMapIntensity = 1;
-    if(m.isMeshPhysicalMaterial){ /* paint, set above */ }
+    if(m.isMeshPhysicalMaterial || PAINT.has(m)){ /* paint, set above */ }
     else if(/Plastics/.test(n)){ m.roughness = 0.4; m.metalness = 0.05; }
     else if(/Aluminum/.test(n)){ m.metalness = 0.85; m.roughness = 0.32; }
     else if(n === 'Forks'){ m.metalness = 1; m.roughness = 0.14; m.color.setHex(0xd9c27a); }   // gold fork tubes
