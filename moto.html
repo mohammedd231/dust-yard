@@ -971,6 +971,30 @@ function initAudio(){
   sfx.clunk = () => { burst(220, 0.12, 0.55, 'lowpass', 1); burst(1800, 0.03, 0.2, 'bandpass', 3); };
   sfx.pop = () => { burst(400 + Math.random()*500, 0.06, 0.5 + Math.random()*0.4, 'bandpass', 1.2); };
   sfx.prime = () => { const o = AC.createOscillator(); o.type = 'square'; o.frequency.value = 118; const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 520; const g = AC.createGain(); const t = AC.currentTime; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.06, t + 0.1); g.gain.setValueAtTime(0.06, t + 1.8); g.gain.linearRampToValueAtTime(0, t + 2.0); o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + 2.1); };
+  // recorded engine: real loops cut from an R6 clip, each held at one rpm, crossfaded and pitched to the rpm
+  const SB = { ready:false, layers:[], cold:null, crankSrc:null, catchT:-9 };
+  const bus = AC.createGain(); bus.gain.value = 0;
+  const blp = AC.createBiquadFilter(); blp.type = 'lowpass'; blp.frequency.value = 9000; blp.Q.value = 0.5;
+  bus.connect(blp); blp.connect(comp);
+  const shotGain = AC.createGain(); shotGain.gain.value = 1; shotGain.connect(comp);
+  fetch('models/moto/snd/bank.json').then(r => r.json()).then(meta => fetch('models/moto/snd/bank.wav').then(r => r.arrayBuffer()).then(ab => new Promise((ok, no) => AC.decodeAudioData(ab, ok, no))).then(buf => {
+    const d = buf.getChannelData(0), k = buf.sampleRate/meta.sr;
+    const cut = (st, len) => { const a = Math.round(st*k), n = Math.round(len*k); const b = AC.createBuffer(1, n, buf.sampleRate); b.getChannelData(0).set(d.subarray(a, a + n)); return b; };
+    meta.loops.forEach(L => {
+      const src = AC.createBufferSource(); src.buffer = cut(L.start, L.len); src.loop = true;
+      const g = AC.createGain(); g.gain.value = 0; src.connect(g); g.connect(bus); src.start(0, Math.random()*0.2);
+      const o = { rpm:L.rpm, src, g }; if(L.name === 'cold') SB.cold = o; else SB.layers.push(o);
+    });
+    SB.layers.sort((a, b) => a.rpm - b.rpm);
+    SB.crank = cut(meta.shots.crank.start, meta.shots.crank.len); SB.catch = cut(meta.shots.catch.start, meta.shots.catch.len);
+    SB.ready = true;
+  })).catch(e => console.warn('engine samples', e));
+  sfx.SB = SB;
+  sfx.caught = () => {
+    if(!SB.ready) return;
+    if(SB.crankSrc){ try { SB.crankSrc.stop(); } catch(e){} SB.crankSrc = null; }
+    const s = AC.createBufferSource(); s.buffer = SB.catch; s.connect(shotGain); s.start(); SB.catchT = AC.currentTime;
+  };
   sfx.update = (dt) => {
     const t = AC.currentTime, B = G.bike;
     const rpm = S.engineOn ? S.rpm : S.cranking > 0 ? 260 + Math.sin(G.t*50)*40 : 0;
@@ -990,6 +1014,30 @@ function initAudio(){
     rGain.gain.setTargetAtTime(B && G.surf === SURF.grass ? Math.min(0.5, v/20) : 0, t, 0.1);
     // overrun crackle
     if(S.engineOn && S.thr < 0.05 && rpm > 6000 && S.v > 10 && Math.random() < dt*5) sfx.pop();
+    if(!SB.ready) return;
+    // the samples take over: synth engine and starter off
+    eGain.gain.setTargetAtTime(0, t, 0.05); dGain.gain.setTargetAtTime(0, t, 0.05); sGain.gain.setTargetAtTime(0, t, 0.05);
+    iGain.gain.setTargetAtTime(S.engineOn ? load*clamp(rpm/9000, 0, 1)*0.1 : 0, t, 0.05);
+    wGain.gain.setTargetAtTime(Math.min(0.4, Math.pow(v/70, 2)*0.4), t, 0.1);
+    // starter: the recorded crank, looping its middle if it goes on
+    if(S.cranking > 0 && !S.engineOn && !SB.crankSrc){
+      const c = AC.createBufferSource(); c.buffer = SB.crank; c.loop = true; c.loopStart = 0.7; c.loopEnd = SB.crank.duration - 0.15; c.connect(shotGain); c.start(); SB.crankSrc = c;
+    } else if(S.cranking === 0 && SB.crankSrc && !S.engineOn){ try { SB.crankSrc.stop(); } catch(e){} SB.crankSrc = null; }
+    // engine loops: the two nearest the rpm, equal-power crossfade, pitched to match
+    const er = S.engineOn ? Math.max(500, S.rpm) : 0;
+    const sinceCatch = t - SB.catchT;
+    const busOn = S.engineOn ? clamp((sinceCatch - 0.55)/0.35, 0, 1) : 0;
+    bus.gain.setTargetAtTime(busOn*(0.72 + load*0.38)*(S.limiter > 0 ? 0.45 : 1), t, S.engineOn ? 0.03 : 0.08);
+    blp.frequency.setTargetAtTime(1800 + load*9000 + er*0.25, t, 0.05);
+    const Ls = SB.layers; let i = 0; while(i < Ls.length - 2 && Ls[i+1].rpm < er) i++;
+    const A = Ls[i], Bl = Ls[i+1], f = clamp((er - A.rpm)/(Bl.rpm - A.rpm), 0, 1);
+    const cw = SB.cold ? clamp((62 - S.coolant)/30, 0, 1)*clamp((2700 - er)/900, 0, 1) : 0;
+    for(const L of Ls){
+      const gv = L === A ? Math.cos(f*Math.PI/2) : L === Bl ? Math.sin(f*Math.PI/2) : 0;
+      L.g.gain.setTargetAtTime(gv*(1 - cw), t, 0.025);
+      if(gv > 0) L.src.playbackRate.setTargetAtTime(clamp(er/L.rpm, 0.4, 2.2), t, 0.02);
+    }
+    if(SB.cold){ SB.cold.g.gain.setTargetAtTime(cw, t, 0.05); SB.cold.src.playbackRate.setTargetAtTime(clamp(er/1736, 0.5, 1.8), t, 0.02); }
   };
   sfx.ready = true;
 }
@@ -1029,9 +1077,9 @@ function crankEngine(dt){
   if(!S.keyOn || S.engineOn) { S.cranking = 0; return; }
   if(K.KeyR && G.phase === 'ride' && !G.act){
     if(S.gear !== 0 && S.clutch < 0.6 && !S.autoClutch){ if(!S.warnedClutch){ S.warnedClutch = 1; toast('', 'pull the clutch or find neutral', 1.2); } S.cranking = 0; return; }
-    if(S.cranking === 0){ S.crankNeed = (S.coolant < 40 ? 0.9 : 0.45) + Math.random()*0.5; }
+    if(S.cranking === 0){ S.crankNeed = (S.coolant < 40 ? 1.4 : 0.5) + Math.random()*0.6; }
     S.cranking += dt;
-    if(S.cranking > S.crankNeed && S.fuel > 0.05){ S.engineOn = true; S.stalled = false; S.rpm = 2600; S.cranking = 0; if(G.step === 7) setStep(8); sfx.thud(0.6); }
+    if(S.cranking > S.crankNeed && S.fuel > 0.05){ S.engineOn = true; S.stalled = false; S.rpm = 2600; S.cranking = 0; if(G.step === 7) setStep(8); if(sfx.caught) sfx.caught(); }
   } else S.cranking = 0;
 }
 function engineStep(dt, B){
@@ -1231,7 +1279,7 @@ function boot(){
   BIKES[1].pitchPivot.children[0].remove(R.root); R.root.visible = false;
   $('loadTxt').textContent = 'Ready.';
   $('startBtn').disabled = false;
-  window.__moto = { G, S, BIKES, R, NOZ, POSE, startMount, startAct, setStep, groundY, ACTS, KEY, scene, renderer, camera, FOOT };
+  window.__moto = { G, S, BIKES, R, NOZ, POSE, startMount, startAct, setStep, groundY, ACTS, KEY, scene, renderer, camera, FOOT, sfx };
   if(/[?&]auto=1/.test(location.search)) start();
 }
 function start(){
