@@ -308,6 +308,24 @@ function paintFor(m){
   }
   return PAINT.get(m);
 }
+// metallic red: same paint, with the blue parts of the livery turned red in the shader (white decals stay white)
+const RED = new Map();
+function redFor(m){
+  if(!RED.has(m)){
+    const r = m.clone(); r.color = new THREE.Color(1, 1, 1);
+    r.onBeforeCompile = sh => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+        vec4 texelColor = texture2D( map, vUv );
+        texelColor = mapTexelToLinear( texelColor );
+        float blu = clamp( ( texelColor.b - max( texelColor.r, texelColor.g ) ) * 6.0, 0.0, 1.0 );
+        vec3 red = ${m.isMeshPhysicalMaterial ? 'vec3( texelColor.b * 3.4, texelColor.r * 0.35 + 0.004, texelColor.g * 0.3 + 0.004 )' : 'vec3( texelColor.b * 2.4, texelColor.r * 0.12, texelColor.g * 0.1 )'};
+        diffuseColor.rgb *= mix( texelColor.rgb, red, blu );`);
+    };
+    r.customProgramCacheKey = () => 'dym-red-' + r.type;
+    RED.set(m, r);
+  }
+  return RED.get(m);
+}
 function tuneBikeMaterials(root){
   root.traverse(o => { if(o.isMesh && /^(Main_Decals|Main_Decals_-_Plastics)$/.test(o.material.name)) o.material = paintFor(o.material); });
   const seen = new Set();
@@ -402,6 +420,7 @@ function makeBike(src, idx){
   B.root.updateMatrixWorld(true);
   const meshes = []; m.traverse(o => { if(o.isMesh) meshes.push(o); });
   B.meshes = meshes;
+  if(idx === 2) meshes.forEach(o => { if(o.material.map && ((o.material.isMeshPhysicalMaterial && o.material.clearcoat > 0.5) || o.material.name === 'Rims')) o.material = redFor(o.material); });
   // own copies of the lamp and dash materials (they light up per bike)
   const own = {};
   meshes.forEach(o => { const n = o.material.name; if(/^(Headlights|DRLs|Taillight|Lights_-_Plastic|Headlight_Reflectors|Display)$/.test(n)){ if(!own[n]) own[n] = o.material.clone(); o.material = own[n]; } });
