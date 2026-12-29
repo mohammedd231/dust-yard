@@ -46,8 +46,8 @@ kbd{font-family:'JetBrains Mono',monospace;font-size:12px;background:#1d2329;bor
 #loadWrap{height:8px;background:#1b2128;border-radius:4px;overflow:hidden;margin-bottom:8px}
 #loadBar{height:100%;width:0;background:linear-gradient(90deg,#2f7dff,#7fb2ff);transition:width .2s}
 #loadTxt{font-family:'JetBrains Mono',monospace;font-size:12px;color:#7f8b96;margin-bottom:16px;min-height:16px}
-#startBtn{width:100%;padding:14px;font:800 22px 'Saira Condensed',sans-serif;letter-spacing:.12em;color:#fff;background:#2f7dff;border:0;border-radius:8px;cursor:pointer}
-#startBtn:disabled{background:#28323c;color:#66717b;cursor:default}
+#startBtn,#hwStartBtn{width:100%;padding:14px;font:800 22px 'Saira Condensed',sans-serif;letter-spacing:.12em;color:#fff;background:#2f7dff;border:0;border-radius:8px;cursor:pointer}
+#startBtn:disabled,#hwStartBtn:disabled{background:#28323c;color:#66717b;cursor:default}
 #menu a{color:#7fb2ff;font-size:15px;display:inline-block;margin-top:12px;text-decoration:none}
 #mp{border-top:1px solid rgba(255,255,255,.08);padding-top:14px;margin:4px 0 16px}
 #mp .row{display:flex;gap:8px;margin-bottom:8px}
@@ -100,7 +100,8 @@ kbd{font-family:'JetBrains Mono',monospace;font-size:12px;background:#1d2329;bor
   </div>
   <div id="loadWrap"><div id="loadBar"></div></div>
   <div id="loadTxt">Loading…</div>
-  <button id="startBtn" disabled>START</button>
+  <button id="startBtn" disabled>START AT THE GAS STATION</button>
+  <button id="hwStartBtn" disabled style="margin-top:8px;background:#1d2630;border:1px solid #2f7dff">START ON THE HIGHWAY · COLD START</button>
   <a href="/">← Dust Yard</a> &nbsp; <a id="gfxLink" href="/moto-hd">HD graphics →</a>
 </div></div>
 <canvas id="dashMirror" width="512" height="256"></canvas>
@@ -1198,12 +1199,12 @@ function poseRider(B){
     const sx = side === 'Right' ? 1 : -1;
     const peg = side === 'Right' ? B.pegR : B.pegL;
     wpos(peg, _a); bikeDirToWorld(B, _b.set(sx*0.02, 0.07, 0.05), _b); _a.add(_b);
-    if(fd > 0){ // foot to the ground beside the bike
+    if(fd > 0 && side === 'Left'){ // left foot to the ground beside the bike, right foot stays on the peg
       bikeLocalToWorld(B, _c.set(sx*0.40, 0.10, 0.12), _c); _c.y = Math.min(_c.y, B.root.position.y + 0.1); _a.lerp(_c, smooth(fd));
     }
     wpos(R.bones[side + 'UpLeg'], _e); bikeDirToWorld(B, _d.set(sx*0.35, 0.25, -0.7), _d); _e.add(_d);
     ik2(R.bones[side + 'UpLeg'], R.bones[side + 'Leg'], R.bones[side + 'Foot'], _a.clone(), _e.clone());
-    bikeDirToWorld(B, _c.set(sx*0.1, -0.35 - fd*0.4, -1), _c).normalize();
+    bikeDirToWorld(B, _c.set(sx*0.1, -0.35 - (side === 'Left' ? fd*0.4 : 0), -1), _c).normalize();
     aimBone(R.bones[side + 'Foot'], R.bones[side + 'ToeBase'], wpos(R.bones[side + 'Foot'], _d).add(_c));
   });
   R.root.updateMatrixWorld(true);
@@ -1376,6 +1377,13 @@ function startMount(B){
   sfx.thud(0.5);
 }
 function finishMount(){
+  if(G.skipChain){
+    G.skipChain = false; G.phase = 'ride'; $('visor').classList.add('on'); $('mapKey').style.display = 'block';
+    S.fuel = 17; G.chain = false; G.queue = []; G.keyInIgn = true; toHighway();
+    S.keyOn = true; S.keyOnAt = G.t; sfx.prime(); setHeadlight(G.bike, 1); setStep(7);
+    toast('DUST YARD HIGHWAY', 'cold engine · hold ' + (GP.on ? '□' : 'R') + ' to crank', 3.5);
+    return;
+  }
   $('mapKey').style.display = 'block';
   G.phase = 'ride'; setStep(1); $('visor').classList.add('on');
   // the refuel plays by itself, like a GoPro clip: key out, cap open, nozzle, fill, then key back in
@@ -1825,7 +1833,9 @@ function bikeStep(dt, B, inp){
   if(av > 3 && used > 1.15 && (Math.abs(s.lean) > 12*DEG || surf === SURF.grass)){ startCrash(surf === SURF.grass ? 'Lost the front on the grass' : 'Lowsided'); return; }
   if(Math.abs(s.lean) > 58*DEG && av > 2){ startCrash('Dragged the fairing'); return; }
   // low speed: lean falls in unless moving — a foot goes down
-  if(av < 1.2) { s.lean *= 1 - dt*4; s.leanV *= 1 - dt*4; }
+  // stopped: the rider puts his left foot down and lets the bike rest a few degrees to the left
+  s.footLean = 5.5*DEG*smooth((1.0 - av)/0.8);
+  if(av < 1.2) { s.lean += (s.footLean - s.lean)*Math.min(1, dt*4); s.leanV *= 1 - dt*4; }
   // move
   const ox = s.x, oz = s.z;
   s.x += Math.sin(s.h)*nv*dt; s.z += Math.cos(s.h)*nv*dt;
@@ -1916,7 +1926,7 @@ function boot(){
   KEY.visible = true; renderer.compile(scene, camera); KEY.visible = false;
   BIKES[1].pitchPivot.children[0].remove(R.root); R.root.visible = false;
   $('loadTxt').textContent = 'Ready.';
-  $('startBtn').disabled = false;
+  $('startBtn').disabled = false; $('hwStartBtn').disabled = false;
   window.__moto = { G, S, BIKES, R, NOZ, POSE, startMount, startAct, setStep, groundY, ACTS, KEY, scene, renderer, camera, FOOT, sfx };
   if(/[?&]auto=1/.test(location.search)) start();
 }
@@ -1929,6 +1939,7 @@ function start(){
   renderer.domElement.requestPointerLock && renderer.domElement.requestPointerLock();
 }
 $('startBtn').addEventListener('click', start);
+$('hwStartBtn').addEventListener('click', () => { start(); G.skipChain = true; startMount(BIKES[1]); G.mt = 1.3; });
 $('nick').value = myName;
 ['nick', 'joinCode'].forEach(id => { const el = $(id); el.addEventListener('keydown', e => { e.stopPropagation(); if(e.key === 'Enter' && id === 'joinCode') $('joinRoom').click(); }); el.addEventListener('keyup', e => e.stopPropagation()); });
 $('nick').addEventListener('change', saveName);
@@ -2106,7 +2117,7 @@ function cameraStep(dt){
     let dyaw = ((ty - yaw) % (2*Math.PI) + 3*Math.PI) % (2*Math.PI) - Math.PI;
     yaw += dyaw*smooth(G.glance)*0.45; pitch = lerp(pitch, tp, smooth(G.glance)*0.4);
   } else G.glance = Math.max(0, (G.glance || 0) - dt*2);
-  camera.rotation.set(pitch, yaw, s.lean*0.7);
+  camera.rotation.set(pitch, yaw, (s.lean - (s.footLean || 0)*0.75)*0.7);
   camera.near = 0.05; camera.fov = 86 + clamp((av - 30)/60, 0, 1)*6; camera.updateProjectionMatrix();
 }
 function frame(){
@@ -2123,7 +2134,7 @@ function frame(){
   else if(G.phase === 'crash'){ crashStep(dt); }
   const B = G.bike;
   if(B) for(let k = 0; k < 2; k++) oilStep(B, dt/2);
-  if(B && G.phase !== 'mount'){ placeBike(B); B.root.updateMatrixWorld(true); if(G.phase === 'ride') poseRider(B); cameraStep(dt); }
+  if(B && G.phase !== 'mount'){ placeBike(B); B.root.updateMatrixWorld(true); if(G.phase === 'ride' && !G.act && !S.nozzleIn && (G.keyInIgn || S.keyOn)) placeKey(B, P_IGN, S.keyOn ? Math.PI/2*0.9 : 0, 1); /* key rides with the bike: placed after the bike moves this frame */ if(G.phase === 'ride') poseRider(B); cameraStep(dt); }
   G.mouse.dx = G.mouse.dy = 0;
   // headlight follows the bike
   if(B){ B.root.updateMatrixWorld(true); bikeLocalToWorld(B, _a.set(0, 0.78, -0.86), HEADLAMP.position); bikeLocalToWorld(B, _b.set(0, 0.1, -20), HEADLAMP.target.position); }
