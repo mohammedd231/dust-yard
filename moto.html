@@ -57,6 +57,7 @@ kbd{font-family:'JetBrains Mono',monospace;font-size:12px;background:#1d2329;bor
 <div id="visor"></div>
 <div id="dot"></div>
 <div id="hint" class="panel"></div>
+<div id="mapKey" class="panel" style="right:16px;bottom:16px;padding:8px 12px;font-size:15px;color:#c4ccd3;display:none"><kbd id="mkJ">J</kbd> highway &nbsp; <kbd id="mkP">P</kbd> gas station</div>
 <div id="steps" class="panel"><h3>BEFORE YOU RIDE</h3><ol id="stepList"></ol></div>
 <div id="prompt" class="panel"></div>
 <div id="pump" class="panel"><div class="l" id="pumpL">0.00 L</div><div class="p" id="pumpP">0.00 ₺ · 95 OCTANE</div><div class="bar"><i id="pumpBar"></i></div></div>
@@ -1127,6 +1128,7 @@ function onKey(code){
   if(G.phase === 'crash'){ if(code === 'KeyR' && G.crash.t > 1.2) pickUp(); return; }
   if(G.phase !== 'ride' || G.act) return;
   const st = G.step;
+  if(code === 'KeyJ' && !G.act){ if(G.chain){ G.chain = false; G.queue = []; S.nozzleIn = false; S.capOpen = false; G.bike.capHinge.rotation.x = 0; NOZ.g.position.copy(NOZ.holster); NOZ.g.quaternion.copy(NOZ_REST_Q); if(S.fuel < 12) S.fuel = 17; if(!S.keyOn){ S.keyOn = true; S.keyOnAt = G.t; setHeadlight(G.bike, 1); } G.keyInIgn = true; KEY.visible = false; setStep(7); } toHighway(); return; }
   if(G.chain && st < 7) return;
   if(code === 'KeyF' && st === 1) startAct('openCap');
   else if(code === 'KeyG' && st === 2) startAct('takeNozzle');
@@ -1138,8 +1140,7 @@ function onKey(code){
   else if(code === 'KeyK' && st > 6 && !S.keyOn){ startAct('ignition'); }
   else if((code === 'KeyE' || code === 'ArrowUp') && st >= 7) shift(+1);
   else if((code === 'KeyQ' || code === 'ArrowDown') && st >= 7) shift(-1);
-  else if(code === 'KeyP' && st >= 8) backToStation();
-  else if(code === 'KeyJ' && st >= 8) toHighway();
+  else if(code === 'KeyP' && st >= 7) backToStation();
 }
 // game controller (PlayStation / Xbox, standard mapping)
 //  left stick: walk / lean · right stick: look on foot, up = throttle, down = front brake when riding
@@ -1150,7 +1151,7 @@ const dz = (v, d) => Math.abs(v) < d ? 0 : (v - Math.sign(v)*d)/(1 - d);
 function padPoll(dt){
   const gp = navigator.getGamepads ? [...navigator.getGamepads()].find(p => p && p.connected && p.buttons.length >= 10) : null;
   if(!gp){ if(GP.on){ GP.on = false; toast('CONTROLLER DISCONNECTED', '', 1.6); } GP.thr = GP.brk = GP.rear = 0; GP.starter = false; GP.lx = GP.ly = GP.rx = GP.ry = 0; return; }
-  if(!GP.on){ GP.on = true; GP.name = gp.id; toast('CONTROLLER CONNECTED', 'R2 gear up · L2 gear down · right stick throttle / brake', 3); }
+  if(!GP.on){ GP.on = true; GP.name = gp.id; $('mkJ').textContent = 'D-pad ↑'; $('mkP').textContent = 'Options'; toast('CONTROLLER CONNECTED', 'R2 gear up · L2 gear down · right stick throttle / brake', 3); }
   const bv = i => gp.buttons[i] ? (gp.buttons[i].value || (gp.buttons[i].pressed ? 1 : 0)) : 0;
   const down = i => bv(i) > (GP.prev[i] ? 0.35 : 0.6);   // a little hysteresis for the analog triggers
   GP.lx = dz(gp.axes[0] || 0, 0.12); GP.ly = dz(gp.axes[1] || 0, 0.12); GP.rx = dz(gp.axes[2] || 0, 0.12); GP.ry = dz(gp.axes[3] || 0, 0.12);
@@ -1188,6 +1189,7 @@ function startMount(B){
   sfx.thud(0.5);
 }
 function finishMount(){
+  $('mapKey').style.display = 'block';
   G.phase = 'ride'; setStep(1); $('visor').classList.add('on');
   // the refuel plays by itself, like a GoPro clip: key out, cap open, nozzle, fill, then key back in
   G.keyInIgn = true; G.chain = true; G.chainWait = 0.6;
@@ -1632,7 +1634,7 @@ function bikeStep(dt, B, inp){
   // grip: lean beyond what the tyres can hold, or scraping hard parts
   const latG = Math.abs(Math.tan(s.lean));
   const longG = Math.abs(s.aLong)/g;
-  const used = Math.hypot(latG, longG*0.9) / mu;
+  const used = latG / mu;   // braking never throws you off — ABS handles it; only too much lean for the grip does
   if(av > 3 && used > 1.15 && (Math.abs(s.lean) > 12*DEG || surf === SURF.grass)){ startCrash(surf === SURF.grass ? 'Lost the front on the grass' : 'Lowsided'); return; }
   if(Math.abs(s.lean) > 58*DEG && av > 2){ startCrash('Dragged the fairing'); return; }
   // low speed: lean falls in unless moving — a foot goes down
