@@ -1398,6 +1398,8 @@ function bikeStep(dt, B, inp){
   const bf = inp.bf, br = inp.br;
   const absF = Math.min(mu*Nf + mu*P.m*Math.abs(aPrev)*P.h/P.L*0.6, P.m*g*1.12) * Math.sqrt(Math.max(0.05, 1 - latUse*latUse));
   let Fb = bf*Math.min(P.m*g*1.18, absF) + br*Math.min(P.m*g*0.42, mu*Nr*0.95);
+  // cornering ABS: front + rear together never ask for more grip than the tyres have left after the lean
+  Fb = Math.min(Fb, P.m*g*mu*0.97*Math.sqrt(Math.max(0.05, 1 - latUse*latUse)));
   if(Math.abs(v) < 0.05 && (bf > 0.1 || br > 0.1)) Fb = 0;
   const drag = 0.5*1.2*lerp(0.44, 0.31, POSE.tuck)*v*Math.abs(v);
   const roll = surf.crr*P.m*g*Math.sign(v)*Math.min(1, Math.abs(v)*2);
@@ -1443,7 +1445,7 @@ function bikeStep(dt, B, inp){
   const latG = Math.abs(Math.tan(s.lean));
   const longG = Math.abs(s.aLong)/g;
   const used = Math.hypot(latG, longG*0.9) / mu;
-  if(av > 3 && used > 1.12){ startCrash(surf === SURF.grass ? 'Lost the front on the grass' : 'Lowsided'); return; }
+  if(av > 3 && used > 1.15 && (Math.abs(s.lean) > 12*DEG || surf === SURF.grass)){ startCrash(surf === SURF.grass ? 'Lost the front on the grass' : 'Lowsided'); return; }
   if(Math.abs(s.lean) > 58*DEG && av > 2){ startCrash('Dragged the fairing'); return; }
   // low speed: lean falls in unless moving — a foot goes down
   if(av < 1.2) { s.lean *= 1 - dt*4; s.leanV *= 1 - dt*4; }
