@@ -492,7 +492,8 @@ function makeGhostRider(){
 function buildRemotePool(src){
   for(let i = 0; i < 3; i++){
     const B = makeBike(src, 10 + i, true); B.root.visible = false;
-    B.rider = makeGhostRider(); B.inner.add(B.rider);
+    const rr = REMOTE_RIDERS[i]; B.rr = rr; B.rider = rr ? rr.root : makeGhostRider(); B.inner.add(B.rider); if(rr) rr.root.visible = true;
+    B.rpose = { tuck:0, hang:0, rightT:null, rightU:1, rightFwd:new V3(), rightLat:new V3(), rightMode:'grip', leftT:null, leftU:0, leftFwd:new V3(), leftLat:new V3(), leftMode:'grip', reach:0, feetDown:1, lookX:0, sitUp:0, thumb:0 };
     B.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map:nameTag(' '), depthTest:false, transparent:true })); B.tag.scale.set(2.2, 0.55, 1); B.tag.position.set(0, 2.0, 0); B.tag.renderOrder = 6; B.root.add(B.tag);
     B.state.stand = 0; setHeadlight(B, 1);
     MP.pool.push(B);
@@ -530,7 +531,14 @@ function remotesStep(dt){
     s.wf -= s.v/0.30*dt; s.wr -= s.v/0.33*dt;
     B.root.visible = (b.w === 1) === WORLD.hw;
     B.rider.visible = !b.cr;
-    if(B.root.visible){ placeBike(B); }
+    if(B.root.visible){ placeBike(B);
+      if(B.rr && B.rider.visible){ // pose the friend's rider like ours: hands on the grips, lean into turns, tuck at speed, left foot down when stopped
+        const P = B.rpose, av = Math.abs(s.v);
+        P.tuck += ((av > 38 ? 1 : 0) - P.tuck)*Math.min(1, dt*2);
+        P.hang += (clamp(-s.lean/(45*DEG), -1, 1)*smooth((av - 8)/10) - P.hang)*Math.min(1, dt*3);
+        P.feetDown += ((av < 1.6 ? 1 : 0) - P.feetDown)*Math.min(1, dt*2.2);
+        const keepR = R, keepP = POSE; R = B.rr; POSE = P; B.root.updateMatrixWorld(true); try{ poseRider(B); } finally { R = keepR; POSE = keepP; }
+      } }
   }
 }
 // minimap: the whole loop (or the circuit), you, your friends, and the next bend
@@ -963,7 +971,14 @@ function setWorld(hw){
 }
 function toHighway(){
   const B = G.bike, s = B.state; setWorld(true);
-  const p = HW.P[HW_START]; s.x = p.x + (-Math.cos(p.h))*2.0; s.z = p.z + Math.sin(p.h)*2.0; s.h = p.h; s.y = hwGround(s.x, s.z);
+  // friends in the room start side by side: four grid spots (two staggered back), skipping any spot a friend's bike is already on
+  const SLOTS = [[0, 2.0], [0, -2.2], [-6, 5.4], [-6, -5.6]];
+  const ids = [MP.id, ...MP.remotes.keys()].sort(), pref = Math.max(0, ids.indexOf(MP.id)) % SLOTS.length;
+  const order = SLOTS.map((_, k) => SLOTS[(pref + k) % SLOTS.length]);
+  const spot = sl => { const p = HW.P[(HW_START + Math.round(sl[0]/HW.ds) + HW.P.length) % HW.P.length]; return { p, x:p.x + (-Math.cos(p.h))*sl[1], z:p.z + Math.sin(p.h)*sl[1] }; };
+  let sp = spot(order[0]);
+  for(const sl of order){ const c = spot(sl); if([...MP.remotes.values()].every(r => !r.B.root.visible || Math.hypot(r.B.state.x - c.x, r.B.state.z - c.z) > 3)){ sp = c; break; } }
+  const p = sp.p; s.x = sp.x; s.z = sp.z; s.h = p.h; s.y = hwGround(s.x, s.z);
   s.lean = 0; s.leanV = 0; s.pitch = 0; s.v = 0; S.v = 0; if(S.gear > 1) S.gear = 1;
   toast(CITY ? 'DUST YARD CITY' : 'DUST YARD HIGHWAY', CITY ? '12 km loop through downtown · P back to the station' : '12 km loop · the long straight is right ahead · P back to the station', 3.5);
 }
@@ -1483,8 +1498,30 @@ function drawDash(D, S, t){
 // in first person everything of the rider behind the camera's chest is cut away, so only the arms and gloves show
 const RIDER_CLIP = new THREE.Plane(new V3(0, 0, -1), 1e6);
 renderer.localClippingEnabled = true;
-const R = { root:null, bones:{}, rest:new Map(), meshes:[], headMeshes:[], grip:{}, ready:false };
+let R = { root:null, bones:{}, rest:new Map(), meshes:[], headMeshes:[], grip:{}, ready:false };
+// friends' riders: real copies of the rider model (own bones, own materials), posed by the same code as yours
+const REMOTE_RIDERS = [];
+function cloneSkinned(src){
+  const c = src.clone(true), map = new Map();
+  (function walk(a, b){ map.set(a, b); for(let i = 0; i < a.children.length; i++) walk(a.children[i], b.children[i]); })(src, c);
+  c.traverse(o => {
+    if(o.isSkinnedMesh){ const sk = o.skeleton; o.bind(new THREE.Skeleton(sk.bones.map(b => map.get(b)), sk.boneInverses), o.bindMatrix); }
+    if(o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone();
+  });
+  return c;
+}
+function makeRiderObj(sc){
+  const O = { root:new THREE.Group(), bones:{}, rest:new Map(), meshes:[], headMeshes:[], grip:{}, ready:false };
+  O.root.add(sc);
+  sc.traverse(o => { if(o.isBone) O.bones[o.name.replace(/_\d+$/, '')] = o; if(o.isMesh || o.isSkinnedMesh){ o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; O.meshes.push(o); } });
+  sc.traverse(o => { if(o.isBone) O.rest.set(o, o.quaternion.clone()); });
+  O.meshes.forEach(o => (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.side = THREE.FrontSide; if(m.map) m.map.anisotropy = 8; m.roughness = Math.max(0.55, m.roughness || 0.8); m.envMapIntensity = 0.7; }));
+  O.root.rotation.y = Math.PI; O.hipsRest = O.bones.Hips.position.clone();
+  const keep = R; R = O; computeFingerPoses(); R = keep;
+  O.ready = true; return O;
+}
 function setupRider(g){
+  for(let i = 0; i < 3; i++) REMOTE_RIDERS.push(cloneSkinned(g.scene)); // copies taken before anything is posed
   const root = new THREE.Group(); const sc = g.scene; root.add(sc);
   sc.traverse(o => {
     if(o.isBone){ const k = o.name.replace(/_\d+$/, ''); R.bones[k] = o; }
@@ -1499,6 +1536,7 @@ function setupRider(g){
   root.visible = false;
   computeFingerPoses();
   R.ready = true;
+  for(let i = 0; i < REMOTE_RIDERS.length; i++) REMOTE_RIDERS[i] = makeRiderObj(REMOTE_RIDERS[i]);
 }
 const _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3(), _e = new V3(), _f = new V3(), _g = new V3(), _h = new V3();
 const _q = new Q4(), _q2 = new Q4(), _q3 = new Q4(), _qp = new Q4(), _s = new V3(), _m4 = new THREE.Matrix4();
@@ -1609,10 +1647,10 @@ function setFingers(side, mode, mix2, mode2){
   R.root.traverse(o => { if(o.isBone && a[o.name]){ if(b && mix2 > 0) o.quaternion.copy(a[o.name]).slerp(b[o.name], mix2); else o.quaternion.copy(a[o.name]); } });
 }
 let RB_LIST = null;
-function resetRider(){ if(!RB_LIST){ RB_LIST = []; R.rest.forEach((q, b) => RB_LIST.push([b, q])); } for(const [b, q] of RB_LIST) b.quaternion.copy(q); R.bones.Hips.position.copy(R.hipsRest); }
+function resetRider(){ if(!R.rbList){ R.rbList = []; R.rest.forEach((q, b) => R.rbList.push([b, q])); } for(const [b, q] of R.rbList) b.quaternion.copy(q); R.bones.Hips.position.copy(R.hipsRest); }
 // one full pose per frame, in the bike's frame
 const _ax = new V3(), _ay = new V3(), _az = new V3(), _bq = new Q4();
-const POSE = { tuck:0, hang:0, rightT:null, rightFwd:new V3(), rightLat:new V3(), rightMode:'grip', leftT:null, leftU:0, leftFwd:new V3(), leftLat:new V3(), leftMode:'grip', reach:0, feetDown:1, lookX:0, sitUp:0, thumb:0 };
+let POSE = { tuck:0, hang:0, rightT:null, rightFwd:new V3(), rightLat:new V3(), rightMode:'grip', leftT:null, leftU:0, leftFwd:new V3(), leftLat:new V3(), leftMode:'grip', reach:0, feetDown:1, lookX:0, sitUp:0, thumb:0 };
 function bikeLocalToWorld(B, v, out){ return out.copy(v).applyMatrix4(B.inner.matrixWorld); }
 function bikeDirToWorld(B, v, out){ wquat(B.inner, _bq); return out.copy(v).applyQuaternion(_bq); }
 function poseRider(B){
