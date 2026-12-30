@@ -1291,6 +1291,8 @@ function makeBike(src, idx, remote){
   const gl = meshes.filter(o => /Gear_Lever/.test(o.name)); B.gearLever = pivot(B.inner, new V3(-0.2, 0.36, 0.06)); gl.forEach(o => B.gearLever.userData.inner.attach(o));
   // the ignition key mesh: we keep our own copy that moves between hand, fuel cap and ignition
   const key = byName(/_Key_/); if(key){ key.visible = false; B.keyGeo = key; }
+  // the red start / kill rocker on the right switch housing: the thumb presses it to crank
+  B.killSw = byName(/Killswitch/); if(B.killSw){ B.killSw.geometry.computeBoundingBox(); B.killC = B.killSw.geometry.boundingBox.getCenter(new V3()); B.killP0 = B.killSw.position.clone(); }
   // grip / peg markers (world positions follow the steering)
   B.gripR = new THREE.Object3D(); B.gripR.position.copy(GRIP_R); si.add(B.gripR);
   B.gripL = new THREE.Object3D(); B.gripL.position.copy(GRIP_L); si.add(B.gripL);
@@ -1445,7 +1447,7 @@ function aimBone(bone, child, target){ // turn bone so child sits on the line to
   _b.sub(_a).normalize(); _c.copy(target).sub(_a).normalize();
   _q2.setFromUnitVectors(_b, _c); wquat(bone, _q3); _q2.multiply(_q3); setWorldQuat(bone, _q2);
 }
-const _A = new V3(), _T = new V3(), _E = new V3(), _P = new V3(), _dir = new V3();
+const _A = new V3(), _T = new V3(), _E = new V3(), _P = new V3(), _dir = new V3(), _k1 = new V3(), _k2 = new V3();
 function ik2(a, b, c, target, pole){
   wpos(a, _A); wpos(b, _E); wpos(c, _P);
   const l1 = _A.distanceTo(_E), l2 = _E.distanceTo(_P);
@@ -1483,9 +1485,29 @@ function spreadTwist(side, share){
   F.updateMatrixWorld(true);
 }
 const FINGERS = ['Index','Middle','Ring','Pinky'];
+
+// where a resting palm sits on this bike's tank: raycast the real surface beside the fuel cap, keep the point + surface normal (bike-local)
+function tankRest(B, sx){
+  B.restSpot = B.restSpot || {};
+  if(B.restSpot[sx]) return B.restSpot[sx];
+  B.root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(B.inner.matrixWorld).invert(), nm = new THREE.Matrix3();
+  const meshes = []; const riderSet = new Set(); if(R.root) R.root.traverse(o => riderSet.add(o));
+  B.inner.traverse(o => { if(o.isMesh && !o.isSkinnedMesh && o.visible && o !== B.killSw && !riderSet.has(o)) meshes.push(o); });
+  const palmL = new V3(sx*0.098, B.capAt.y + 0.25, B.capAt.z + 0.055), from = bikeLocalToWorld(B, palmL, new V3());
+  const rc = new THREE.Raycaster(from, bikeDirToWorld(B, new V3(0, -1, 0), new V3()).normalize(), 0, 0.6);
+  const hit = rc.intersectObjects(meshes, false)[0];
+  let p = new V3(sx*0.098, B.capAt.y - 0.01, B.capAt.z + 0.055), n = new V3(sx*0.25, 1, 0.1).normalize();
+  if(hit){ p = hit.point.clone().applyMatrix4(inv); if(hit.face){ nm.getNormalMatrix(hit.object.matrixWorld); n = hit.face.normal.clone().applyMatrix3(nm).normalize(); wquat(B.inner, _bq); n.applyQuaternion(_bq.clone().invert()).normalize(); if(n.y < 0) n.negate(); } }
+  // fingers point forward and in toward the cap, lying along the surface
+  const want = new V3(-sx*0.55, 0, -0.84); const fwd = want.addScaledVector(n, -want.dot(n)).normalize().addScaledVector(n, -0.04).normalize();
+  const lat = sx > 0 ? new V3().crossVectors(n, fwd).normalize() : new V3().crossVectors(fwd, n).normalize(); // pinky -> index
+  const wrist = p.clone().addScaledVector(fwd, -0.07).addScaledVector(n, 0.05);
+  return (B.restSpot[sx] = { wrist, fwd, lat });
+}
 function computeFingerPoses(){
   // from the rest (flat) hand, bend each finger toward the palm: grip, pinch and open poses as local rotations
-  R.grip = { L:{}, R:{} }; R.pinch = { L:{}, R:{} }; R.open = { L:{}, R:{} };
+  R.grip = { L:{}, R:{} }; R.pinch = { L:{}, R:{} }; R.open = { L:{}, R:{} }; R.flat = { L:{}, R:{} };
   R.root.updateMatrixWorld(true);
   ['Left','Right'].forEach(side => {
     const S = side[0];
@@ -1515,6 +1537,7 @@ function computeFingerPoses(){
     curl(R.grip[S], [0.95, 1.15, 0.8], 0.7);
     curl(R.pinch[S], [0.55, 0.9, 0.6], 0.35);
     curl(R.open[S], [0.18, 0.25, 0.15], 0.1);
+    curl(R.flat[S], [0.0, 0.03, 0.02], 0.0);
   });
 }
 function setFingers(side, mode, mix2, mode2){
@@ -1525,7 +1548,7 @@ let RB_LIST = null;
 function resetRider(){ if(!RB_LIST){ RB_LIST = []; R.rest.forEach((q, b) => RB_LIST.push([b, q])); } for(const [b, q] of RB_LIST) b.quaternion.copy(q); R.bones.Hips.position.copy(R.hipsRest); }
 // one full pose per frame, in the bike's frame
 const _ax = new V3(), _ay = new V3(), _az = new V3(), _bq = new Q4();
-const POSE = { tuck:0, hang:0, rightT:null, rightFwd:new V3(), rightLat:new V3(), rightMode:'grip', leftT:null, leftMode:'grip', reach:0, feetDown:1, lookX:0 };
+const POSE = { tuck:0, hang:0, rightT:null, rightFwd:new V3(), rightLat:new V3(), rightMode:'grip', leftT:null, leftU:0, leftFwd:new V3(), leftLat:new V3(), leftMode:'grip', reach:0, feetDown:1, lookX:0, sitUp:0, thumb:0 };
 function bikeLocalToWorld(B, v, out){ return out.copy(v).applyMatrix4(B.inner.matrixWorld); }
 function bikeDirToWorld(B, v, out){ wquat(B.inner, _bq); return out.copy(v).applyQuaternion(_bq); }
 function poseRider(B){
@@ -1543,8 +1566,9 @@ function poseRider(B){
   bikeDirToWorld(B, _ax.set(1,0,0), _ax); bikeDirToWorld(B, _az.set(0,0,1), _az);
   const tuck = POSE.tuck;
   rotWorld(R.bones.Hips, _ax, -0.28 - tuck*0.1);
-  rotWorld(R.bones.Spine, _ax, -0.42 - tuck*0.22);
-  rotWorld(R.bones.Spine1, _ax, -0.22 - tuck*0.12);
+  const sitUp = POSE.sitUp || 0;
+  rotWorld(R.bones.Spine, _ax, -0.42 - tuck*0.22 + sitUp*0.16);
+  rotWorld(R.bones.Spine1, _ax, -0.22 - tuck*0.12 + sitUp*0.08);
   rotWorld(R.bones.Spine2, _ax, -0.14 - tuck*0.08);
   rotWorld(R.bones.Spine1, _az, hang*0.12 + reach*0.25);
   rotWorld(R.bones.Neck, _ax, 0.55 + tuck*0.25);
@@ -1552,6 +1576,7 @@ function poseRider(B){
   // arms
   const tR = POSE.rightT || wpos(B.gripR, _g), tL = POSE.leftT || wpos(B.gripL, _f);
   const tRc = tR.clone(), tLc = tL.clone();
+  if(POSE.thumb > 0 && B.killSw && !POSE.rightT){ B.killSw.updateMatrixWorld(true); const bw = B.killSw.localToWorld(_k1.copy(B.killC)); tRc.lerp(bw, 0.16*POSE.thumb); }
   wpos(R.bones.RightArm, _h); _e.copy(_h); bikeDirToWorld(B, _d.set(0.55, -0.55, 0.15), _d); _e.add(_d);
   ik2(R.bones.RightArm, R.bones.RightForeArm, R.bones.RightHand, tRc, _e.clone());
   wpos(R.bones.LeftArm, _h); _e.copy(_h); bikeDirToWorld(B, _d.set(-0.55, -0.55, 0.15), _d); _e.add(_d);
@@ -1559,9 +1584,17 @@ function poseRider(B){
   // hands: fingers over the bar, knuckles along it
   if(POSE.rightT){ const u = POSE.rightU; _a.set(0.18, -0.5, -0.85).normalize().lerp(_c.copy(POSE.rightFwd).normalize(), u); _b.set(-1, 0, -0.1).normalize().lerp(_d.copy(POSE.rightLat).normalize(), u); bikeDirToWorld(B, _a, _a); bikeDirToWorld(B, _b, _b); orientHand('Right', _a.clone(), _b.clone()); }
   else { bikeDirToWorld(B, _a.set(0.18, -0.5, -0.85), _a); bikeDirToWorld(B, _b.set(-1, 0, -0.1), _b); orientHand('Right', _a.clone(), _b.clone()); }
-  bikeDirToWorld(B, _a.set(-0.18, -0.5, -0.85), _a); bikeDirToWorld(B, _b.set(1, 0, -0.1), _b); orientHand('Left', _a.clone(), _b.clone());
+  if(POSE.leftT && POSE.leftU > 0){ const u = POSE.leftU; _a.set(-0.18, -0.5, -0.85).normalize().lerp(_c.copy(POSE.leftFwd).normalize(), u); _b.set(1, 0, -0.1).normalize().lerp(_d.copy(POSE.leftLat).normalize(), u); bikeDirToWorld(B, _a, _a); bikeDirToWorld(B, _b, _b); orientHand('Left', _a.clone(), _b.clone()); }
+  else { bikeDirToWorld(B, _a.set(-0.18, -0.5, -0.85), _a); bikeDirToWorld(B, _b.set(1, 0, -0.1), _b); orientHand('Left', _a.clone(), _b.clone()); }
   spreadTwist('Right', 0.65); spreadTwist('Left', 0.65);
   setFingers('Right', POSE.rightMode); setFingers('Left', POSE.leftMode);
+  if(POSE.thumb > 0.001 && B.killSw && R.bones.RightHandThumb1 && R.bones.RightHandThumb4){
+    R.root.updateMatrixWorld(true); B.killSw.updateMatrixWorld(true);
+    const bw = B.killSw.localToWorld(_k1.copy(B.killC)); bikeDirToWorld(B, _k2.set(0, 0.012, 0.004), _k2); bw.add(_k2); // onto the top of the rocker
+    const T1 = R.bones.RightHandThumb1, T2 = R.bones.RightHandThumb2, q0 = T1.quaternion.clone(), q2 = T2.quaternion.clone();
+    aimBone(T1, R.bones.RightHandThumb4, bw); const q1 = T1.quaternion.clone(); T1.quaternion.copy(q0).slerp(q1, POSE.thumb); T1.updateMatrixWorld(true);
+    aimBone(T2, R.bones.RightHandThumb4, bw); const q3b = T2.quaternion.clone(); T2.quaternion.copy(q2).slerp(q3b, POSE.thumb*0.7); T2.updateMatrixWorld(true);
+  }
   // legs: feet on the pegs, or down on the ground when stopped
   const fd = POSE.feetDown;
   ['Right','Left'].forEach(side => {
@@ -1749,12 +1782,14 @@ function startMount(B){
 function finishMount(){
   if(G.skipChain){
     G.skipChain = false; G.phase = 'ride'; $('visor').classList.add('on'); $('mapKey').style.display = 'block';
-    S.fuel = 17; G.chain = false; G.queue = []; G.keyInIgn = true; toHighway();
-    S.keyOn = true; S.keyOnAt = G.t; sfx.prime(); setHeadlight(G.bike, 1); setStep(7);
-    toast(CITY ? 'DUST YARD CITY' : 'DUST YARD HIGHWAY', 'cold engine · hold ' + (GP.on ? '□' : 'R') + ' to crank', 3.5);
+    S.fuel = 17; G.keyInIgn = false; S.keyOn = false; KEY.visible = false; toHighway();
+    // the rider turns the key (ignition on, electrics only), rests his hands on the tank, and waits for you to press the starter
+    setStep(6); G.chain = true; G.queue = ['ignition']; G.chainWait = 0.7;
+    G.restMode = true; G.handsUp = false; G.restL = 0; G.restR = 0; G.pressT = 0;
+    toast(CITY ? 'DUST YARD CITY' : 'DUST YARD HIGHWAY', 'key on · electrics first — then ' + (GP.on ? '□' : 'R') + ' to crank', 3.5);
     return;
   }
-  $('mapKey').style.display = 'block';
+  $('mapKey').style.display = 'block'; G.restMode = false; G.handsUp = true;
   G.phase = 'ride'; setStep(1); $('visor').classList.add('on');
   // the refuel plays by itself, like a GoPro clip: key out, cap open, nozzle, fill, then key back in
   G.keyInIgn = true; G.chain = true; G.chainWait = 0.6;
@@ -1782,7 +1817,7 @@ const HEADLAMP = new THREE.SpotLight(0xf4f6ff, 0, CITY ? 110 : 60, 0.42, 0.5, 1.
 /* ================= right-hand actions ================= */
 // every target is in the bike's own frame; nozzle and key are moved, the hand follows them
 const _kv = new V3(), _kq = new Q4(), _eu = new THREE.Euler();
-const P_IGN = new V3(-0.04, 1.005, -0.48);
+const P_IGN = new V3(-0.04, 1.005, -0.48), LOOK_TANK = new V3(0, 0.98, -0.07);
 const FILL_VIEW = new V3();
 const ease = t => t < 0.5 ? 2*t*t : 1 - Math.pow(-2*t + 2, 2)/2;
 function seg(t, a, b){ return ease(clamp((t - a)/(b - a), 0, 1)); }
@@ -2086,12 +2121,20 @@ function shift(dir){
 function crankEngine(dt){
   // the starter only turns with the clutch in or in neutral, side stand up and fuel in the tank
   if(!S.keyOn || S.engineOn) { S.cranking = 0; return; }
-  if((K.KeyR || GP.starter) && G.phase === 'ride' && !G.act){
+  const wantStart = (K.KeyR || GP.starter) && G.phase === 'ride' && !G.act;
+  if(wantStart){ G.handsUp = true; G.pressT = (G.pressT || 0) + dt; } else G.pressT = 0;
+  // hands come off the tank to the bars first, then the right thumb reaches the red rocker
+  const thumbOn = wantStart && (G.restL || 0) < 0.06 && (G.restR || 0) < 0.06 ? smooth(((G.thumbT = (G.thumbT || 0) + dt)) / 0.14) : 0;
+  if(!wantStart) G.thumbT = 0;
+  G.thumb = thumbOn;
+  if(wantStart && thumbOn < 0.98){ S.cranking = 0; return; }
+  if(wantStart){
     if(S.gear !== 0 && S.clutch < 0.6 && !S.autoClutch){ if(!S.warnedClutch){ S.warnedClutch = 1; toast('', 'pull the clutch or find neutral', 1.2); } S.cranking = 0; return; }
     if(S.cranking === 0){ S.crankNeed = S.coolant < 40 ? 2.9 + Math.random()*0.5 : 1.0 + Math.random()*0.4; }
     S.cranking += dt;
     if(S.cranking > S.crankNeed && S.fuel > 0.05){ S.engineOn = true; S.stalled = false; S.rpm = 2600; S.cranking = 0; if(G.step === 7) setStep(8); if(sfx.caught) sfx.caught(); }
-  } else S.cranking = 0;
+    if(S.cranking > 0 && !G.rockerClick){ G.rockerClick = 1; sfx.click(1300, 0.03, 0.35); }
+  } else { S.cranking = 0; G.rockerClick = 0; }
 }
 function engineStep(dt, B){
   const s = B.state;
@@ -2576,7 +2619,7 @@ function rideStep(dt){
   if(G.step === 8 && av > 3) setStep(9);
   if(!S.engineOn && S.stalled && G.step >= 8 && !G.stallToast){ G.stallToast = 1; }
   // action
-  POSE.rightT = null; POSE.rightU = 1; POSE.rightMode = 'grip'; G.lookAt = null;
+  POSE.rightT = null; POSE.rightU = 1; POSE.rightMode = 'grip'; POSE.leftT = null; POSE.leftU = 0; POSE.leftMode = 'grip'; POSE.sitUp = 0; G.lookAt = null;
   if(G.act){ const A = ACTS[G.act.name]; G.act.t += dt; A.update.call(A, B, Math.min(G.act.t, A.dur)); if(G.act.t >= A.dur){ const a = G.act; G.act = null; if(A.end) A.end(); } }
   else if(S.nozzleIn){ // holding the nozzle in the tank
     const f = ACTS.takeNozzle.fillPose(B, new V3(), new Q4()); NOZ.g.position.copy(f.p); NOZ.g.quaternion.copy(f.q);
@@ -2584,6 +2627,20 @@ function rideStep(dt){
     NOZ.trigger.position.z = G.filling ? -0.03 : -0.045;
   } else if(G.keyInIgn || S.keyOn){ placeKey(B, P_IGN, S.keyOn ? Math.PI/2*0.9 : 0, 1); }
   if(G.step === 7 && (K.KeyR || GP.starter) && !S.engineOn) POSE.rightMode = 'grip';
+  // waiting with the electrics on: both hands rest on the tank; they go to the bars when you press the starter
+  { const restOK = G.restMode && !G.handsUp && !S.engineOn && av < 0.5;
+    const up = restOK ? 1/0.7 : -1/0.32;
+    G.restL = clamp((G.restL || 0) + up*dt, 0, 1);
+    G.restR = clamp((G.restR || 0) + (restOK && !G.act && S.keyOn ? 1/0.7 : -1/0.32)*dt, 0, 1);
+    if(G.restL > 0){ const u = smooth(G.restL), T = tankRest(B, -1); POSE.leftT = wpos(B.gripL, new V3()).lerp(bikeLocalToWorld(B, _e.copy(T.wrist), new V3()), u); POSE.leftU = u;
+      POSE.leftFwd.copy(T.fwd); POSE.leftLat.copy(T.lat); if(u > 0.45) POSE.leftMode = 'flat'; }
+    if(G.restR > 0){ const u = smooth(G.restR), T = tankRest(B, 1); POSE.rightT = wpos(B.gripR, new V3()).lerp(bikeLocalToWorld(B, _e.copy(T.wrist), new V3()), u); POSE.rightU = u;
+      POSE.rightFwd.copy(T.fwd); POSE.rightLat.copy(T.lat); if(u > 0.45) POSE.rightMode = 'flat'; }
+    POSE.sitUp = smooth(Math.max(G.restL, G.restR));
+    if(G.restR > 0.5 && !G.act) G.lookAt = LOOK_TANK; // looking down at the tank and the dash while waiting
+  }
+  POSE.thumb = S.engineOn ? Math.max(0, (POSE.thumb || 0) - dt/0.15) : (G.thumb || 0);
+  if(B.killSw && B.killP0){ B.killSw.position.copy(B.killP0); B.killSw.position.y -= 0.0025*POSE.thumb; }
   if(NOZ.g) updateHose();
   // prompts
   const st = G.step;
