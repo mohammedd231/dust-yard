@@ -612,7 +612,7 @@ function buildCity(ctx){
       const x = p.x + (-Math.cos(p.h))*d, z = p.z + Math.sin(p.h)*d, q = hwQuery(x, z);
       if(Math.abs(q.d) > dMin - 2){ // not on top of the road where the loop bends back
         let h = hMin + Math.pow(rnd(), pw)*hSpan; if(rnd() < 0.05) h *= 1.7;
-        const base = p.y - 4; B.push({ x, z, y:base, h:h + 3, w, dep, rot:p.h + (rnd() < 0.15 ? (rnd() - 0.5)*0.25 : 0), seed:rnd() });
+        const base = p.y - 4, front = dMin < 30; B.push({ x, z, y:base, h:h + 3, w, dep, rot:p.h + (!front && rnd() < 0.15 ? (rnd() - 0.5)*0.25 : 0), seed:rnd(), front, side });
       }
       s += w + gap;
     }
@@ -644,8 +644,8 @@ function buildCity(ctx){
     vec3 alb = baseC*tex*2.2; float rough = mix(0.95, 0.7, tex.g*1.5); float metal = 0.0; vec3 emi = vec3(0.0);
     if(an.y > 0.5){ // roof: dark, a red aviation beacon on the tall ones
       alb = vec3(0.04)*tex*2.0; rough = 0.9;
-      float bc = step(length(vFac.xz), 0.7)*step(80.0, H)*step(0.5, sin(time*3.0 + sd*40.0));
-      emi += vec3(1.0, 0.05, 0.02)*14.0*bc;
+      float bc = step(length(vFac.xz), 0.7)*step(80.0, H);
+      emi += vec3(1.0, 0.05, 0.02)*6.0*bc;
     } else {
       float W = an.x > 0.5 ? vSc.z : vSc.x; float u = (an.x > 0.5 ? vFac.z : vFac.x) + W*0.5; float y = vFac.y;
       float fh = 3.4, cw0 = glassT ? 1.5 : 2.2 + fract(sd*13.1)*1.4; float nC = max(1.0, floor(W/cw0)); float cw = W/nC;
@@ -654,14 +654,14 @@ function buildCity(ctx){
       float rr = chash(vec3(cell, sd*97.0 + side*13.0));
       bool upper = y > 4.6 && y < H - 1.4;
       float win = glassT ? step(0.06, f.x)*step(f.x, 0.94)*step(0.08, f.y)*step(f.y, 0.92) : step(0.2, f.x)*step(f.x, 0.8)*step(0.3, f.y)*step(f.y, 0.86);
-      float aa = smoothstep(0.25, 0.7, length(fwidth(vec2(u/cw, y/fh))));
+      float aa = smoothstep(0.10, 0.42, length(fwidth(vec2(u/cw, y/fh)))); // fade the grid out before it gets smaller than a pixel: no shimmer
       if(upper && win > 0.5 && aa < 0.99){
         float litFrac = 0.12 + 0.38*fract(sd*3.71); litFrac *= step(0.18, chash(vec3(0.0, cell.y, sd*31.0))) ; // some floors fully dark
         float lit = step(1.0 - litFrac, rr);
         vec3 wc = rr > 0.97 ? vec3(0.35, 0.55, 1.0) : mix(vec3(1.0, 0.56, 0.24), vec3(0.95, 0.85, 0.7), fract(rr*17.0));
         float blind = mix(0.55, 1.0, step(0.5, fract(rr*31.0)) + step(f.y, 0.62));
         emi += wc*lit*(1.3 + 2.6*fract(rr*7.0))*min(blind, 1.0)*(1.0 - aa);
-        alb = glassT ? vec3(0.015, 0.02, 0.028) : vec3(0.02); rough = 0.06; metal = glassT ? 0.85 : 0.2; // glass
+        alb = glassT ? vec3(0.015, 0.02, 0.028) : vec3(0.02); rough = mix(0.06, 0.5, aa); metal = glassT ? 0.85 : 0.2; // glass
       }
       if(upper) emi += vec3(1.0, 0.62, 0.34)*aa*(0.12 + 0.38*fract(sd*3.71))*0.55; // far: average of the lit windows
       if(glassT && upper && win < 0.5){ alb = vec3(0.03, 0.035, 0.04); rough = 0.35; metal = 0.9; } // mullions
@@ -679,7 +679,7 @@ function buildCity(ctx){
       float hasN = step(0.78, fract(sd*5.13))*(glassT ? 0.0 : 1.0);
       float blade = step(0.5, u)*step(u, 1.1)*step(7.0, y)*step(y, min(H*0.7, 46.0))*hasN;
       vec3 ncol = fract(sd*11.7) < 0.33 ? vec3(1.0, 0.08, 0.55) : fract(sd*11.7) < 0.66 ? vec3(0.1, 0.85, 1.0) : vec3(0.65, 0.2, 1.0);
-      emi += ncol*blade*7.0*(0.85 + 0.15*step(0.03, fract(time*0.7 + sd*9.0)));
+      emi += ncol*blade*7.0;
       if(y < 0.6) alb *= 0.4;
       if(y > H - 1.4){ alb = baseC*tex*1.6; rough = 0.9; metal = 0.0; } // parapet
       alb *= mix(0.55, 1.0, smoothstep(0.0, 14.0, y));                   // grime and occlusion near the street
@@ -692,9 +692,64 @@ function buildCity(ctx){
   B.forEach((b, i) => { qq.setFromAxisAngle(up, b.rot); pp.set(b.x, b.y, b.z); sc.set(b.w, b.h, b.dep); m4.compose(pp, qq, sc); towers.setMatrixAt(i, m4); seeds[i] = b.seed; });
   bg.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
   towers.receiveShadow = true; towers.frustumCulled = false; G0.add(towers); HW.towers = towers;
+  buildNeonSigns(G0, B, rnd);
   // gantry signs and km boards lit at night
   G0.traverse(o => { if(o.isMesh && o.material && o.material.map && o.material.isMeshStandardMaterial && o !== HW.road && o.material !== headM){ o.material.emissiveMap = o.material.map; o.material.emissive.setRGB(0.5, 0.5, 0.5); o.material.needsUpdate = true; } });
   console.log('city: ' + B.length + ' towers, ' + LAMPS.length + ' lamps');
+}
+// neon blade signs sticking out of the street-front buildings, perpendicular to the facade, readable from both directions
+function buildNeonSigns(G0, B, rnd){
+  const WORDS = ['CAFE', 'RAMEN', 'SUSHI', 'PIZZA', 'KEBAB', 'DÖNER', 'KAHVE', 'BAR', 'HOTEL', 'BURGER', 'NOODLE', 'GRILL', 'TACOS', 'CLUB', 'MOTEL', 'BAKERY'];
+  const COLS = ['#ff2d95', '#22e4ff', '#ffd23a', '#39ff7a', '#ff3b2e', '#b04bff', '#ff8a1e', '#5fa8ff'];
+  const CW = 128, CH = 512, cv = document.createElement('canvas'); cv.width = CW*8; cv.height = CH*2; const x = cv.getContext('2d');
+  WORDS.forEach((w, i) => {
+    const cx = (i % 8)*CW, cy = Math.floor(i/8)*CH, col = COLS[i % COLS.length];
+    x.fillStyle = '#07060b'; x.fillRect(cx + 2, cy + 2, CW - 4, CH - 4);
+    const tube = (fn) => { x.save(); x.strokeStyle = col; x.fillStyle = col; x.shadowColor = col; x.shadowBlur = 14; x.lineWidth = 7; fn(); x.shadowBlur = 0; x.strokeStyle = '#fff'; x.fillStyle = '#fff'; x.lineWidth = 2.5; fn(true); x.restore(); };
+    tube(core => { x.beginPath(); x.roundRect ? x.roundRect(cx + 10, cy + 10, CW - 20, CH - 20, 16) : x.rect(cx + 10, cy + 10, CW - 20, CH - 20); x.stroke(); });
+    const L = [...w], fs = Math.min(86, (CH - 60)/L.length*0.92); x.font = '800 ' + fs + 'px ' + DASH_FONT; x.textAlign = 'center'; x.textBaseline = 'middle';
+    L.forEach((ch, j) => { const ty = cy + 30 + (CH - 60)*(j + 0.5)/L.length;
+      x.save(); x.fillStyle = col; x.shadowColor = col; x.shadowBlur = 18; x.fillText(ch, cx + CW/2, ty); x.shadowBlur = 0; x.globalAlpha = 0.85; x.fillStyle = '#fff'; x.font = '800 ' + (fs*0.94) + 'px ' + DASH_FONT; x.fillText(ch, cx + CW/2, ty); x.restore(); });
+  });
+  const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8; tex.generateMipmaps = true;
+  const S = [];
+  for(const b of B){
+    if(!b.front || rnd() > 0.5) continue;
+    const r = new V3(-Math.cos(b.rot), 0, Math.sin(b.rot)), t = new V3(Math.sin(b.rot), 0, Math.cos(b.rot));
+    const nS = b.w > 24 && rnd() < 0.5 ? 2 : 1;
+    for(let k = 0; k < nS; k++){
+      const u = (nS === 1 ? (rnd() - 0.5)*0.6 : (k ? 0.3 : -0.3))*(b.w - 3);
+      const big = rnd() < 0.25, sw = big ? 2.0 : 1.4, sh = big ? 8 : 5.2;
+      const p = new V3(b.x, 0, b.z).addScaledVector(r, -b.side*(b.dep/2 + sw/2 + 0.35)).addScaledVector(t, u);
+      p.y = b.y + 4 + 4.6 + sh/2 + rnd()*Math.max(0, Math.min(b.h - 12 - sh, 6));
+      if(p.y + sh/2 > b.y + b.h - 1) continue;
+      S.push({ p, rot:b.rot, sw, sh, cell:Math.floor(rnd()*WORDS.length) });
+    }
+  }
+  const g = new THREE.PlaneGeometry(1, 1);
+  const cell = new Float32Array(S.length);
+  const mat = new THREE.ShaderMaterial({
+    uniforms:{ map:{ value:tex }, fogC:{ value:scene.fog.color }, fogD:{ value:scene.fog.density || 0.0011 } }, side:THREE.DoubleSide,
+    vertexShader:`attribute float aCell; varying vec2 vUv; varying float vD;
+      void main(){ float c = aCell; vec2 o = vec2(mod(c, 8.0), floor(c/8.0));
+        vUv = vec2((o.x + uv.x)/8.0, 1.0 - (o.y + 1.0 - uv.y)/2.0);
+        vec4 wp = modelMatrix*instanceMatrix*vec4(position, 1.0); vD = distance(wp.xyz, cameraPosition); gl_Position = projectionMatrix*viewMatrix*wp; }`,
+    fragmentShader:`uniform sampler2D map; uniform vec3 fogC; uniform float fogD; varying vec2 vUv; varying float vD;
+      void main(){ vec2 uv = vUv; if(!gl_FrontFacing){ float cx = floor(uv.x*8.0); uv.x = (cx + 1.0)/8.0 - (uv.x - cx/8.0); }
+        vec3 c = texture2D(map, uv).rgb; c = pow(c, vec3(2.2));
+        float lum = max(c.r, max(c.g, c.b)); vec3 col = c*(0.15 + 6.0*smoothstep(0.25, 1.0, lum)); // steady neon: tubes far brighter than the box
+        float f = exp(-fogD*fogD*vD*vD); gl_FragColor = vec4(mix(fogC, col, f), 1.0); }`
+  });
+  const signs = new THREE.InstancedMesh(g, mat, Math.max(1, S.length));
+  const m4 = new THREE.Matrix4(), q = new Q4(), up = new V3(0, 1, 0), sc = new V3();
+  S.forEach((s0, i) => { q.setFromAxisAngle(up, s0.rot); sc.set(s0.sw, s0.sh, 1); m4.compose(s0.p, q, sc); signs.setMatrixAt(i, m4); cell[i] = s0.cell; });
+  signs.count = S.length; g.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 1));
+  signs.frustumCulled = false; G0.add(signs);
+  // the brackets holding them
+  const br = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 0.08, 1), new THREE.MeshStandardMaterial({ color:0x222428, metalness:0.8, roughness:0.4 }), Math.max(1, S.length*2));
+  let bi = 0; S.forEach(s0 => { const r = new V3(-Math.cos(s0.rot), 0, Math.sin(s0.rot)); for(const dy of [-0.4, 0.4]){ q.setFromAxisAngle(up, s0.rot + Math.PI/2); sc.set(1, 1, s0.sw + 0.7); m4.compose(new V3(s0.p.x, s0.p.y + dy*s0.sh, s0.p.z), q, sc); br.setMatrixAt(bi++, m4); } });
+  br.count = bi; G0.add(br);
+  console.log('city: ' + S.length + ' neon signs');
 }
 // per frame: the 16 lamps nearest the camera feed the road's light pools
 const CITY_PL = CITY ? [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffc89a, 0, 26, 2); scene.add(l); return l; }) : [];
@@ -703,7 +758,7 @@ function cityLampsStep(){
   const q = hwQuery(camera.position.x, camera.position.z), sc = HW.P[q.i].s, n = LAMPS.length, step = HW.L/n;
   const k0 = Math.round(sc/step), arr = CITY_U.lampP.value;
   for(let j = 0; j < 16; j++){ const k = ((k0 + j - 6) % n + n) % n; arr[j].copy(LAMPS[k].p); }
-  [5, 6, 7].forEach((j, i) => { CITY_PL[i].position.copy(arr[j]).y -= 0.4; CITY_PL[i].intensity = 2.6; });
+  [5, 6, 7].forEach((j, i) => { CITY_PL[i].position.copy(arr[j]).y -= 0.4; CITY_PL[i].intensity = 1.7; });
 }
 
 /* ================= highway ================= */
@@ -717,11 +772,13 @@ function fbm2(x, z, o){ let a = 0.5, t = 0; for(let i = 0; i < (o || 5); i++){ t
 function hwBuildPath(){
   const segs = [[4000, 0], [Math.PI*600, 1/600], [4000, 0], [Math.PI*600, 1/600]];
   let x = 3000, z = 0, h = Math.PI/2, sAcc = 0; const P = HW.P;
-  for(const [len, k] of segs){ const n = Math.round(len/HW.ds); for(let i = 0; i < n; i++){ P.push({ x, z, h, k, s:sAcc }); h += k*HW.ds; x += Math.sin(h)*HW.ds; z += Math.cos(h)*HW.ds; sAcc += HW.ds; } }
+  // CITY: the straights sweep left and right — heading follows B*sin(w*s) over three whole waves, so each straight still ends square and the loop closes (bends of ~1.3 km radius, ±70 m)
+  const WB = CITY ? 0.16 : 0, WW = 2*Math.PI*3/4000;
+  for(const [len, k] of segs){ const n = Math.round(len/HW.ds); for(let i = 0; i < n; i++){ const kw = k === 0 ? WB*WW*Math.cos(WW*i*HW.ds) : 0; P.push({ x, z, h, k, kw, s:sAcc }); h += (k + kw)*HW.ds; x += Math.sin(h)*HW.ds; z += Math.cos(h)*HW.ds; sAcc += HW.ds; } }
   HW.L = sAcc;
   // smooth the curvature into the straights (easement) so the banking ramps in
   const kk = P.map(p => p.k), N = P.length; for(let i = 0; i < N; i++){ let t = 0; for(let j = -40; j <= 40; j++) t += kk[(i + j + N) % N]; P[i].ks = t/81; }
-  P.forEach(p => { p.y = 4 + 9*Math.sin(2*Math.PI*p.s/HW.L*2) + 4*Math.sin(2*Math.PI*p.s/HW.L*5 + 1); p.bank = clamp(p.ks*600, -1, 1)*5*DEG; });
+  P.forEach(p => { p.y = 4 + 9*Math.sin(2*Math.PI*p.s/HW.L*2) + 4*Math.sin(2*Math.PI*p.s/HW.L*5 + 1); p.bank = clamp((p.ks + p.kw*2)*600, -1, 1)*5*DEG; });
   P.forEach((p, i) => { const key = Math.floor(p.x/HW.cell) + ',' + Math.floor(p.z/HW.cell); if(!HW.grid.has(key)) HW.grid.set(key, []); HW.grid.get(key).push(i); });
 }
 // nearest point on the road: index, signed sideways offset (+ = right of travel), heading
@@ -756,7 +813,7 @@ function toHighway(){
   const B = G.bike, s = B.state; setWorld(true);
   const p = HW.P[HW_START]; s.x = p.x + (-Math.cos(p.h))*2.0; s.z = p.z + Math.sin(p.h)*2.0; s.h = p.h; s.y = hwGround(s.x, s.z);
   s.lean = 0; s.leanV = 0; s.pitch = 0; s.v = 0; S.v = 0; if(S.gear > 1) S.gear = 1;
-  toast('DUST YARD HIGHWAY', '12 km loop · the long straight is right ahead · P back to the station', 3.5);
+  toast(CITY ? 'DUST YARD CITY' : 'DUST YARD HIGHWAY', CITY ? '12 km loop through downtown · P back to the station' : '12 km loop · the long straight is right ahead · P back to the station', 3.5);
 }
 function hwRoadTexture(){
   const c = document.createElement('canvas'); c.width = 512; c.height = 1024; const x = c.getContext('2d');
@@ -779,7 +836,7 @@ function buildHighway(){
   // road + verges as one ribbon
   const xs = [-42, -24, -14, -HW.rail - 0.8, -HW.half, HW.half, HW.rail + 0.8, 14, 24, 42];
   const pos = [], uv = [], col = [], idx = []; let rows = 0;
-  const grassC = new THREE.Color(CITY ? 0x6a6a6c : 0x6c7a3e), dirtC = new THREE.Color(CITY ? 0x55565a : 0x7a7155), roadC = new THREE.Color(0xffffff);
+  const grassC = new THREE.Color(CITY ? 0x3c3c40 : 0x6c7a3e), dirtC = new THREE.Color(CITY ? 0x333438 : 0x7a7155), roadC = new THREE.Color(0xffffff);
   for(let i = 0; i <= N; i += step){
     const p = P[i % N], rx = -Math.cos(p.h), rz = Math.sin(p.h), tb = Math.tan(p.bank);
     for(let k = 0; k < xs.length; k++){
@@ -870,7 +927,7 @@ function buildHighway(){
     const beam = new THREE.Mesh(new THREE.BoxGeometry(2*(HW.rail + 1.1), 0.5, 0.6), darkSteel); beam.position.y = 7; beam.castShadow = true; g.add(beam);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.25), new THREE.MeshStandardMaterial({ map:signTex(lines, bg), roughness:0.5, emissive:0x111111 })); sign.position.set(0, 5.6, -0.35); sign.rotation.y = Math.PI; g.add(sign);
   };
-  gantry(Math.round(300/HW.ds), ['DUST YARD HIGHWAY', 'long straight · 4 km'], '#0d5c36');
+  gantry(Math.round(300/HW.ds), CITY ? ['DUST YARD CITY', 'downtown · 12 km loop'] : ['DUST YARD HIGHWAY', 'long straight · 4 km'], '#0d5c36');
   gantry(Math.round(3600/HW.ds), ['BEND AHEAD', 'banked · 600 m radius'], '#0d3c7a');
   gantry(Math.round((4000 + Math.PI*600 + 300)/HW.ds), ['ISTANBUL  1240', 'Başakşehir 1236'], '#0d5c36');
   gantry(Math.round((8000 + Math.PI*600 - 400)/HW.ds), ['BEND AHEAD', 'back to the straight'], '#0d3c7a');
@@ -1603,7 +1660,7 @@ function finishMount(){
     G.skipChain = false; G.phase = 'ride'; $('visor').classList.add('on'); $('mapKey').style.display = 'block';
     S.fuel = 17; G.chain = false; G.queue = []; G.keyInIgn = true; toHighway();
     S.keyOn = true; S.keyOnAt = G.t; sfx.prime(); setHeadlight(G.bike, 1); setStep(7);
-    toast('DUST YARD HIGHWAY', 'cold engine · hold ' + (GP.on ? '□' : 'R') + ' to crank', 3.5);
+    toast(CITY ? 'DUST YARD CITY' : 'DUST YARD HIGHWAY', 'cold engine · hold ' + (GP.on ? '□' : 'R') + ' to crank', 3.5);
     return;
   }
   $('mapKey').style.display = 'block';
