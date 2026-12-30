@@ -1708,6 +1708,7 @@ const dz = (v, d) => Math.abs(v) < d ? 0 : (v - Math.sign(v)*d)/(1 - d);
 function padPoll(dt){
   const gp = navigator.getGamepads ? [...navigator.getGamepads()].find(p => p && p.connected && p.buttons.length >= 10) : null;
   if(!gp){ if(GP.on){ GP.on = false; toast('CONTROLLER DISCONNECTED', '', 1.6); } GP.thr = GP.brk = GP.rear = 0; GP.starter = false; GP.lx = GP.ly = GP.rx = GP.ry = 0; return; }
+  if(!GP.on && !S.autoClutch){ S.autoClutch = true; store.set('ac', true); } // a controller has no clutch lever: always auto clutch
   if(!GP.on){ GP.on = true; GP.name = gp.id; $('mkJ').textContent = 'D-pad ↑'; $('mkP').textContent = 'Options'; toast('CONTROLLER CONNECTED', 'R2 gear up · L2 gear down · right stick throttle / brake', 3); }
   const bv = i => gp.buttons[i] ? (gp.buttons[i].value || (gp.buttons[i].pressed ? 1 : 0)) : 0;
   const down = i => bv(i) > (GP.prev[i] ? 0.35 : 0.6);   // a little hysteresis for the analog triggers
@@ -2073,6 +2074,7 @@ function shift(dir){
   const clutchIn = S.clutch > 0.6 || S.autoClutch || !S.engineOn;
   const quick = S.engineOn && S.gear > 0 && ng > 0 && ((dir > 0 && S.thr > 0.2) || dir < 0);
   if(!clutchIn && !quick && S.engineOn && S.gear > 0){ sfx.click(300, 0.06, 0.4); return; } // grinds, won't go
+  if(!clutchIn && S.engineOn && S.gear === 0 && ng > 0 && v < 3){ sfx.click(300, 0.06, 0.4); toast('MANUAL CLUTCH', 'hold Shift (clutch) to click into 1st · C = auto clutch', 2); return; } // no stall from dropping it in gear without the clutch
   // protect the engine on a downshift
   if(dir < 0 && ng > 0 && S.engineOn){ const nr = v/PHY.rr*60/(2*Math.PI)*ratio(ng); if(nr > PHY.redline + 300){ toast('', 'too fast for ' + ng, 0.8); return; } }
   S.gear = ng; S.lastShift = now; S.shiftCut = quick ? 0.06 : 0; if(dir < 0 && quick){ S.blip = 0.16; if(sfx.downshift) sfx.downshift(); }
