@@ -109,7 +109,6 @@ body.touch #minimap{width:150px!important;height:150px!important}
   <div class="tb" id="tRight"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg><small>RIGHT</small></div>
   <div class="tb" id="tStart">START<small>hold</small></div>
   <div class="tb" id="tBrake">BRAKE</div>
-  <div class="tb" id="tRear">REAR</div>
   <div class="tb" id="tGas">GAS</div>
   <div class="tb" id="tCam">CAM</div>
 </div>
@@ -2633,7 +2632,6 @@ if(TOUCH){
   hold('tRight', () => TC.right = 1, () => TC.right = 0);
   hold('tGas', () => TC.gas = 1, () => TC.gas = 0);
   hold('tBrake', () => TC.brake = 1, () => TC.brake = 0);
-  hold('tRear', () => TC.rear = 1, () => TC.rear = 0);
   hold('tStart', () => { TC.start = true; if(G.phase === 'crash') onKey('KeyR'); }, () => TC.start = false);
   $('startBtn').style.display = 'none'; // the gas-station walk needs a keyboard: phones start on the road
   $('touchHelp').after($('hwStartBtn')); $('hwStartBtn').style.margin = '6px 0 10px';
@@ -2665,7 +2663,7 @@ function rideStep(dt){
   const canRide = G.step >= 8 && !G.act;
   S.thrIn = canRide || G.step === 8 || G.step === 7 ? Math.max(K.KeyW ? 1 : 0, GP.thr, TC.thr) : 0;
   if(G.act) S.thrIn = 0;
-  const inp = { lean: S.leanIn, bf: Math.max(K.KeyS ? 1 : 0, GP.brk, TC.brake), br: Math.max(K.Space ? 1 : 0, GP.rear, TC.rear) };
+  const inp = { lean: S.leanIn, bf: Math.max(K.KeyS ? 1 : 0, GP.brk, TC.brake), br: Math.max(K.Space ? 1 : 0, GP.rear, TC.brake*0.6) }; // phone BRAKE works both brakes
   if(G.step < 8) { inp.bf = 1; inp.lean = 0; }
   crankEngine(dt);
   // fill-up (hold F with the nozzle in)
