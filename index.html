@@ -215,6 +215,43 @@ html.touch .health{bottom:auto;top:calc(54px + env(safe-area-inset-top,0px));tra
 html.touch .coins{bottom:auto;top:calc(102px + env(safe-area-inset-top,0px));transform:scale(.75);transform-origin:top left}
 html.touch .ammo{right:auto;left:50%;bottom:auto;top:calc(58px + env(safe-area-inset-top,0px));transform:translateX(-50%) scale(.55);transform-origin:top center}
 html.touch .slots,html.touch .wslots{display:none}
+
+/* ---- Landing: all games as columns ---- */
+#home{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;background:#0b0d10;color:#e9eef3;font-family:'Saira Condensed',system-ui,sans-serif}
+#home[hidden]{display:none}
+#home header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 28px}
+#home .logo{font-size:30px;font-weight:800;letter-spacing:.06em}#home .logo span{color:#2f7dff}
+#home .hint{font-family:'JetBrains Mono',monospace;font-size:13px;color:#8f9aa4}
+#home .cols{flex:1;display:flex;gap:2px;min-height:0}
+#home .col{position:relative;flex:1 1 0;min-width:0;min-height:0;overflow:hidden;background:var(--bg);text-decoration:none;color:#fff;cursor:pointer;filter:brightness(.55) saturate(.7);transition:flex-grow .6s cubic-bezier(.2,.8,.2,1),filter .5s}
+#home .col.on{flex-grow:10;filter:none}
+#home .col img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#home .col svg{position:absolute;pointer-events:none}
+#home .col .shade{position:absolute;left:0;right:0;bottom:0;height:55%;background:linear-gradient(to top,rgba(6,8,10,.92),rgba(6,8,10,0))}
+#home .info{position:absolute;left:28px;right:22px;bottom:32px;display:flex;flex-direction:column;gap:6px}
+#home .open{display:none;flex-direction:column;gap:6px}
+#home .col.on .open{display:flex}#home .col.on .shut{display:none}
+#home .tag{font-family:'JetBrains Mono',monospace;font-size:13px;letter-spacing:.14em;color:var(--ac)}
+#home .ttl{font-size:clamp(54px,7vw,96px);line-height:.9;font-weight:800}
+#home .line{font-size:20px;color:#d6dde4;max-width:520px}
+#home .play{margin-top:8px;align-self:flex-start;background:var(--ac);color:#0b0d10;font-weight:800;font-size:20px;letter-spacing:.1em;padding:12px 22px;border-radius:8px}
+#home .shut{display:flex;flex-direction:column;gap:8px}
+#home .num{font-family:'JetBrains Mono',monospace;font-size:14px;color:var(--ac)}
+#home .vt{font-size:26px;font-weight:800;letter-spacing:.08em;writing-mode:vertical-rl;transform:rotate(180deg);white-space:nowrap}
+@media (max-width:700px),(max-aspect-ratio:1/1){
+  #home .cols{flex-direction:column}
+  #home .vt{writing-mode:horizontal-tb;transform:none;font-size:22px}
+  #home .shut{flex-direction:row;align-items:baseline;gap:10px}
+  #home .info{bottom:14px;left:18px}
+  #home .col.on{flex-grow:6}
+  #home .hint{display:none}
+  #home header{padding:12px 18px}
+  #home .line{font-size:17px}
+}
+@media (prefers-reduced-motion:reduce){#home .col{transition:none}}
+.allgames{position:fixed;top:max(16px,env(safe-area-inset-top));right:max(20px,env(safe-area-inset-right));z-index:65;font-family:'JetBrains Mono',monospace;font-size:13px;color:#8f9aa4;text-decoration:none;cursor:pointer;background:none;border:0;padding:0}
+.allgames:hover{color:#fff}
+#menu[hidden] .allgames,.menu:not(:has(#viewHome:not([hidden]))) .allgames{display:none}
 </style>
 </head>
 <body>
@@ -264,9 +301,52 @@ html.touch .slots,html.touch .wslots{display:none}
   </div>
 </div>
 
+<div id="home" hidden>
+  <header><div class="logo">DUST <span>YARD</span></div><div class="hint">pick a game · click to play</div></header>
+  <nav class="cols" id="homeCols" aria-label="Dust Yard games">
+    <a class="col on" data-k="moto" href="/moto" style="--ac:#4d8dff;--bg:#101722"><img src="img/home/moto.jpg" alt="Superbikes racing through a corner at sunset" style="object-position:50% 60%"><div class="shade"></div>
+      <div class="info"><div class="open"><div class="tag">NEW · YAMAHA R1</div><div class="ttl">MOTO</div><div class="line">Fill up, cold start, then the circuit or the highway. Ride with friends.</div><div class="play">PLAY NOW →</div></div>
+      <div class="shut"><div class="num">01</div><div class="vt">MOTO</div></div></div></a>
+    <a class="col" data-k="gp" href="/race" style="--ac:#ff4b3e;--bg:#1a1010"><img src="img/home/gp.jpg" alt="Formula 1 cars fighting for the line on a kerb" style="object-position:50% 55%" loading="lazy"><div class="shade"></div>
+      <div class="info"><div class="open"><div class="tag">FORMULA 1</div><div class="ttl">GP</div><div class="line">Shanghai circuit, live online races, best-lap board.</div><div class="play">PLAY NOW →</div></div>
+      <div class="shut"><div class="num">02</div><div class="vt">GP</div></div></div></a>
+    <a class="col" data-k="fly" href="/fly" style="--ac:#c9d3dd;--bg:#13171b"><img src="img/home/flight.jpg" alt="Fighter jets flying low over snowy mountains" style="object-position:55% 45%" loading="lazy"><div class="shade"></div>
+      <div class="info"><div class="open"><div class="tag">F-16 · JF-17</div><div class="ttl">FLIGHT</div><div class="line">Take off, dogfight, JDAMs and flares over the mountains.</div><div class="play">PLAY NOW →</div></div>
+      <div class="shut"><div class="num">03</div><div class="vt">FLIGHT</div></div></div></a>
+    <a class="col" data-k="drift" href="/drift" style="--ac:#ff4fd8;--bg:#120c1a"><img src="img/home/drift.jpg" alt="Tuned cars drifting on a wet neon street at night" style="object-position:40% 50%" loading="lazy"><div class="shade"></div>
+      <div class="info"><div class="open"><div class="tag">DRIFT ONLINE</div><div class="ttl">NIGHT DRIFTS</div><div class="line">Neon streets, wet tarmac, drift with your crew.</div><div class="play">PLAY NOW →</div></div>
+      <div class="shut"><div class="num">04</div><div class="vt">NIGHT DRIFTS</div></div></div></a>
+    <a class="col" data-k="shoot" href="#shooter" style="--ac:#ffb02e;--bg:#14120d"><svg aria-hidden="true" viewBox="0 0 200 200" style="left:50%;top:40%;width:220px;transform:translate(-50%,-50%);opacity:.85" fill="none" stroke="#ffb02e" stroke-width="3"><circle cx="100" cy="100" r="62"/><circle cx="100" cy="100" r="6" fill="#ffb02e"/><path d="M100 20v44M100 136v44M20 100h44M136 100h44"/></svg><div class="shade"></div>
+      <div class="info"><div class="open"><div class="tag">AK-47 · NIGHT ZOMBIES</div><div class="ttl">SHOOTER</div><div class="line">Deathmatch with friends, or survive the zombie night.</div><div class="play">PLAY NOW →</div></div>
+      <div class="shut"><div class="num">05</div><div class="vt">SHOOTER</div></div></div></a>
+    <a class="col" data-k="laser" href="/laser" style="--ac:#ff3b4e;--bg:#160b0d"><svg aria-hidden="true" viewBox="0 0 200 200" preserveAspectRatio="none" style="inset:0;width:100%;height:100%" fill="none" stroke-width="2"><path d="M-10 160 L210 40" stroke="#ff3b4e"/><path d="M-10 120 L210 150" stroke="#ff3b4e" opacity=".6"/></svg><div class="shade"></div>
+      <div class="info"><div class="open"><div class="tag">REAL-LIFE LASER TAG</div><div class="ttl">LASER</div><div class="line">Your phone camera finds the other players. Point, shoot, run.</div><div class="play">PLAY NOW →</div></div>
+      <div class="shut"><div class="num">06</div><div class="vt">LASER</div></div></div></a>
+  </nav>
+</div>
+<script>
+(function(){
+  const home=document.getElementById('home'), wrap=document.getElementById('homeCols'), cols=[...wrap.children];
+  // invite links and the camera arena go straight to the shooter
+  if(!/[?&](match|arena)=/.test(location.search) && location.hash!=='#shooter') home.hidden=false;
+  const touch=matchMedia('(hover: none)').matches;
+  const open=c=>cols.forEach(x=>x.classList.toggle('on',x===c));
+  cols.forEach(c=>{
+    c.addEventListener('mouseenter',()=>{ if(!touch) open(c); });
+    c.addEventListener('focus',()=>open(c));
+    c.addEventListener('click',e=>{
+      if(touch && !c.classList.contains('on')){ e.preventDefault(); open(c); return; }
+      if(c.dataset.k==='shoot'){ e.preventDefault(); home.hidden=true; history.replaceState(null,'','#shooter'); }
+    });
+  });
+  window.__showHome=()=>{ home.hidden=false; history.replaceState(null,'',location.pathname+location.search); };
+})();
+</script>
+
 <div id="menu" class="menu">
   <div class="menu-inner">
     <section class="view" id="viewHome">
+      <button class="allgames" type="button" onclick="__showHome()">← ALL GAMES</button>
       <div class="eyebrow">Free-for-all · M4 and combat knife</div>
       <h1>Dust Yard</h1>
       <p class="lede">A walled desert compound with a gate onto the beach, a boat and an island offshore. A rifle and a knife each. Every kill scores a point for the shooter, and whoever dies respawns somewhere else on the map.</p>
@@ -276,11 +356,6 @@ html.touch .slots,html.touch .wslots{display:none}
       <p class="status" id="menuStatus">Connecting to the match server…</p>
       <button id="soloBtn" class="btn ghost" type="button" hidden>Practise against bots</button>
       <button id="zombieBtn" class="btn zombie" type="button">Night Zombies · horror survival</button>
-      <a id="arenaBtn" class="btn ghost" href="/laser" style="display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;border-color:rgba(255,59,46,.55);color:#ff6a5c">LASER · real-life laser tag (phone)</a>
-      <a id="motoBtn" class="btn ghost" href="/moto" style="display:flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;border-color:rgba(47,125,255,.6);color:#7fb2ff">MOTO · Yamaha R1 on the Shanghai circuit</a>
-      <a class="btn f1" href="race">F1 Race · Shanghai</a>
-      <a class="btn f1 drift" href="drift">Drift · Cougar Circuit</a>
-      <a class="btn f1 fly" href="fly">Flight · Aegean Coast</a>
     </section>
     <section class="view" id="viewSearch" hidden>
       <div class="eyebrow">Matchmaking · up to 8 players per match</div>
