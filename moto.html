@@ -90,11 +90,34 @@ body.touch #touch{display:block}
 #rotate{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#0b0d10;color:#e9eef3;font:700 22px 'Saira Condensed',sans-serif;letter-spacing:.08em;text-align:center;padding:30px}
 @media (orientation:portrait){ body.touch #rotate{display:flex} }
 body.touch #mapKey{display:none!important}
+body.touch #hwStartBtn:not(:disabled){background:#2f7dff!important;border:0!important}
 body.touch #menu .keys{display:none}
 body.touch #menu h1{font-size:40px}
 body.touch #menu .card{padding:18px 22px}
 body.touch #touchHelp{display:block!important}
 body.touch #minimap{width:150px!important;height:150px!important}
+
+/* menu on a phone held sideways: two columns, everything on one screen */
+@media (max-height:540px) and (orientation:landscape){
+  #menu{align-items:center;padding:max(6px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 6px max(10px,env(safe-area-inset-left))}
+  #menu .card{width:min(900px,96vw);max-height:calc(100dvh - 12px);overflow-y:auto;box-sizing:border-box;padding:14px 20px;margin:0;display:grid;grid-template-columns:1.15fr 1fr;column-gap:22px;align-content:start}
+  #menu .card > *{grid-column:1;min-width:0}
+  #menu h1{font-size:34px;grid-row:1;margin:0}
+  #menu .sub{font-size:13px;margin:4px 0 6px;grid-row:2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  #menu #touchHelp{grid-row:3;font-size:13px!important;line-height:1.35!important;margin:0 0 8px!important}
+  #menu .keys{display:none}
+  #menu #hwStartBtn{grid-row:4;margin:0 0 6px!important;padding:11px;font-size:19px}
+  #menu #startBtn{grid-row:5;margin:0 0 6px!important;padding:9px;font-size:16px}
+  #menu #cityBtn{grid-row:6;margin:0 0 4px!important;padding:9px!important;font-size:16px!important}
+  #menu #menuLinks{grid-row:7}
+  #menu #menuLinks a{margin-top:4px;font-size:14px}
+  #menu #mp{grid-column:2;grid-row:1 / span 4;margin:0;align-self:start}
+  #menu #mp .row{margin:0 0 8px}
+  #menu #mp input,#menu #mp button{padding:9px 10px;font-size:14px}
+  #menu #mpStatus{font-size:13px}
+  #menu #loadWrap{grid-column:2;grid-row:5;align-self:end;margin:6px 0 0}
+  #menu #loadTxt{grid-column:2;grid-row:6}
+}
 </style>
 </head>
 <body>
@@ -146,7 +169,7 @@ body.touch #minimap{width:150px!important;height:150px!important}
   <button id="startBtn" disabled>START AT THE GAS STATION</button>
   <button id="hwStartBtn" disabled style="margin-top:8px;background:#1d2630;border:1px solid #2f7dff">START ON THE HIGHWAY · COLD START</button>
   <a id="cityBtn" href="/moto-city">NIGHT CITY · towers, wet roads, neon →</a>
-  <a href="/">← Dust Yard</a> &nbsp; <a id="gfxLink" href="/moto-hd">HD graphics →</a>
+  <div id="menuLinks"><a href="/">← Dust Yard</a> &nbsp; <a id="gfxLink" href="/moto-hd">HD graphics →</a></div>
 </div></div>
 <canvas id="dashMirror" width="512" height="256"></canvas>
 <div id="err"></div>
@@ -2634,7 +2657,7 @@ if(TOUCH){
   hold('tBrake', () => TC.brake = 1, () => TC.brake = 0);
   hold('tStart', () => { TC.start = true; if(G.phase === 'crash') onKey('KeyR'); }, () => TC.start = false);
   $('startBtn').style.display = 'none'; // the gas-station walk needs a keyboard: phones start on the road
-  $('touchHelp').after($('hwStartBtn')); $('hwStartBtn').style.margin = '6px 0 10px';
+  $('touchHelp').after($('hwStartBtn')); $('hwStartBtn').style.margin = '6px 0 10px'; if(!CITY) $('hwStartBtn').textContent = 'RIDE THE HIGHWAY · COLD START';
   hold('tDown', () => { if(G.phase === 'ride') onKey('KeyQ'); });
   hold('tCam', () => onKey('KeyV'));
   document.addEventListener('touchmove', e => { if(e.target === renderer.domElement) e.preventDefault(); }, { passive:false });
