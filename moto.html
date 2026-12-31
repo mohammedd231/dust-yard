@@ -2311,7 +2311,7 @@ function bikeStep(dt, B, inp){
   else s.spin = Math.max(0, (s.spin || 0) - dt*4);
   // Space / ○ above 100 km/h: hold a wheelie (instead of the rear brake); keeps going down to 55 km/h once up
   const wHold = (K.Space || GP.rear > 0.5) && G.phase === 'ride' && (v > 27.8 || (S.wheelieIn > 0.4 && v > 15));
-  if(wHold && S.wheelieIn < 0.05 && s.pitch < 3*DEG) s.pitchV += 2.4; // the launch: a hard yank, the front swings up
+  if(wHold && S.wheelieIn < 0.05 && s.pitch < 3*DEG) s.pitchV += 1.25; // the launch: a hard yank, the front swings up
   S.wheelieIn += ((wHold ? 1 : 0) - S.wheelieIn)*Math.min(1, dt*(wHold ? 7 : 6));
   if(S.tc && s.pitch > 4*DEG && S.wheelieIn < 0.1){ tcCut = Math.max(tcCut, clamp((s.pitch - 4*DEG)/(8*DEG), 0, 1)); S.tcActive = true; }
   S.tcCut = S.tcCut ? lerp(S.tcCut, tcCut, Math.min(1, dt*20)) : tcCut;
