@@ -631,7 +631,10 @@ function buildCity(ctx){
       reflectedLight.directDiffuse += diffuseColor.rgb*c*l.y;
       vec3 H = normalize(l + V); reflectedLight.directSpecular += c*pow(max(H.y, 0.0), mix(12.0, 260.0, wet))*mix(0.02, 0.5, wet); }
     vec2 ruv = vRuv.xy/vRuv.w + normal.xy*mix(0.035, 0.012, wet);
-    vec3 rc = texture2D(tRefl, ruv).rgb;
+    // real wet asphalt smears every light into a long vertical streak toward you
+    float sp = mix(0.045, 0.014, wet); vec3 rc = vec3(0.0); float rw = 0.0;
+    for(int i = -3; i <= 6; i++){ float fi = float(i); float w = exp(-fi*fi*0.06); rc += texture2D(tRefl, ruv + vec2(0.0, fi*sp*0.12)).rgb*w; rw += w; }
+    rc /= rw;
     float fres = 0.04 + 0.96*pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 5.0);
     reflectedLight.indirectSpecular += rc*rOn*mix(0.10, 0.95, wet)*mix(0.35, 1.0, fres); }`);
   };
@@ -767,6 +770,20 @@ function buildCity(ctx){
   bg.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1));
   towers.receiveShadow = true; towers.frustumCulled = false; G0.add(towers); HW.towers = towers;
   buildNeonSigns(G0, B, rnd);
+  // rain falling around the rider: thin streaks that wrap around the camera, faint unless something lights them
+  { const RN = 3200, rg = new THREE.PlaneGeometry(0.011, 0.6), off = new Float32Array(RN*3);
+    for(let i = 0; i < RN; i++){ off[i*3] = rnd()*40; off[i*3 + 1] = rnd()*18; off[i*3 + 2] = rnd()*40; }
+    rg.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 3));
+    const rm2 = new THREE.ShaderMaterial({ uniforms:{ time:CITY_U.time, lampC:CITY_U.lampC }, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, fog:false,
+      vertexShader:`attribute vec3 aOff; uniform float time; varying float vA;
+        void main(){ vec3 box = vec3(40.0, 18.0, 40.0); vec3 p = aOff; p.y -= time*10.5; p.x -= time*0.8;
+          vec3 c = cameraPosition + vec3(0.0, 4.0, 0.0); vec3 w = c + mod(p - c + box*0.5, box) - box*0.5;
+          vec3 toC = vec3(cameraPosition.x - w.x, 0.0, cameraPosition.z - w.z); vec3 rgt = normalize(cross(vec3(0.0, 1.0, 0.0), normalize(toC + 1e-4)));
+          vec3 v = w + rgt*position.x + vec3(0.06, 1.0, 0.0)*position.y;
+          float d = distance(w, cameraPosition); vA = smoothstep(0.8, 2.5, d)*(1.0 - smoothstep(9.0, 20.0, d));
+          gl_Position = projectionMatrix*viewMatrix*vec4(v, 1.0); }`,
+      fragmentShader:`uniform vec3 lampC; varying float vA; void main(){ gl_FragColor = vec4(mix(vec3(0.55, 0.62, 0.75), lampC, 0.35)*0.11*vA, 1.0); }` });
+    const rain = new THREE.InstancedMesh(rg, rm2, RN); rain.frustumCulled = false; rain.renderOrder = 6; scene.add(rain); HW.rain = rain; }
   // gantry signs and km boards lit at night
   G0.traverse(o => { if(o.isMesh && o.userData.sign){ o.material.emissiveMap = o.material.map; o.material.emissive.setRGB(0.5, 0.5, 0.5); o.material.needsUpdate = true; } });
   console.log('city: ' + B.length + ' towers, ' + LAMPS.length + ' lamps');
@@ -2572,17 +2589,56 @@ const CITYFX = !CITY ? null : (() => {
       c += texture2D(tSrc, vUv + ts*vec2(-1.0, -1.0)).rgb + texture2D(tSrc, vUv + ts*vec2(1.0, -1.0)).rgb + texture2D(tSrc, vUv + ts*vec2(-1.0, 1.0)).rgb + texture2D(tSrc, vUv + ts*vec2(1.0, 1.0)).rgb;
       gl_FragColor = vec4(c/16.0*k, 1.0); }`, { tSrc:{ value:null }, ts:{ value:new THREE.Vector2() }, k:{ value:1 } }, { blending:THREE.AdditiveBlending, transparent:true });
   // final: chromatic fringe + zoom blur at speed, bloom, exposure, ACES, grade (split toning, contrast, saturation), vignette, grain, sRGB
-  const finM = mk(`uniform sampler2D tScene; uniform sampler2D tBloom; uniform float amt; uniform float time; uniform float bloomK; uniform float expo; uniform vec2 res; varying vec2 vUv;
+  // star glints: the brightest points (lamps, beacons, neon) get four thin streaks, like a real lens
+  const starRT = new THREE.WebGLRenderTarget(4, 4, opt), _wv = new V3();
+  const starM = mk(`uniform sampler2D tSrc; uniform vec2 ts; varying vec2 vUv;
+    void main(){ vec3 c = vec3(0.0); vec2 D[4]; D[0] = vec2(1.0, 0.0); D[1] = vec2(0.0, 1.0); D[2] = vec2(0.7071, 0.7071); D[3] = vec2(0.7071, -0.7071);
+      for(int k = 0; k < 4; k++){ float wk = k < 2 ? 1.0 : 0.45; for(int i = 1; i < 10; i++){ float f = float(i); vec2 o = D[k]*ts*f*2.2; float w = pow(0.78, f)*wk;
+        c += (max(texture2D(tSrc, vUv + o).rgb - 1.6, 0.0) + max(texture2D(tSrc, vUv - o).rgb - 1.6, 0.0))*w; } }
+      gl_FragColor = vec4(c*0.22, 1.0); }`, { tSrc:{ value:null }, ts:{ value:new THREE.Vector2() } });
+  const finM = mk(`uniform sampler2D tScene; uniform sampler2D tBloom; uniform sampler2D tStar; uniform float amt; uniform float time; uniform float bloomK; uniform float expo; uniform vec2 res; uniform float fp; uniform float rain; uniform float spd; uniform vec4 wsRect; varying vec2 vUv;
     vec3 aces(vec3 x){ x *= 0.6; return clamp((x*(2.51*x + 0.03))/(x*(2.43*x + 0.59) + 0.14), 0.0, 1.0); }
     vec3 toSRGB(vec3 c){ return mix(c*12.92, 1.055*pow(c, vec3(1.0/2.4)) - 0.055, step(0.0031308, c)); }
+    float h21(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
+    // one layer of water drops on the windscreen: returns refraction offset (xy) and coverage (z)
+    vec4 drops(vec2 uv, float scale, float t, float seed){
+      vec2 a = vec2(res.x/res.y, 1.0); vec2 g = uv*a*scale; vec2 id = floor(g); vec2 f = fract(g) - 0.5;
+      float n = h21(id + seed); if(n > 0.6) return vec4(0.0);
+      float slide = fract(n*13.0) < 0.35 ? fract(t*(0.15 + spd*0.02)*(0.5 + n) + n) : 0.0;           // some drops run up the screen in the wind
+      vec2 c = vec2(fract(n*7.1) - 0.5, fract(n*3.7) - 0.5)*0.6 + vec2(0.0, slide*1.2 - 0.6*step(0.001, slide));
+      vec2 q = f - c; q.y *= mix(1.0, 0.45, clamp(spd/45.0, 0.0, 1.0)*step(0.001, slide));
+      float r = mix(0.12, 0.30, fract(n*5.3)); float dd = length(q)/r;
+      if(dd > 1.0) return vec4(0.0);
+      vec2 nrm = q/r; float hgt = sqrt(1.0 - dd*dd);
+      float hl = smoothstep(0.32, 0.0, length(nrm - vec2(-0.3, 0.38)));            // the little bright highlight of a lamp in the drop
+      float rimv = smoothstep(0.62, 0.95, dd)*smoothstep(1.0, 0.9, dd);            // darker edge of the drop
+      return vec4(-nrm*0.06*hgt/scale*3.0, rimv, hl);
+    }
     void main(){
-      vec2 c0 = vec2(0.5, 0.52), d = vUv - c0;
+      vec2 a = vec2(res.x/res.y, 1.0);
+      // action-cam lens: the wide render is bent into a gentle fisheye (centre bigger, edges squeezed)
+      vec2 uv0 = vUv;
+      if(fp > 0.5){ vec2 dq = (vUv - 0.5)*a; float r2 = dot(dq, dq), rm = dot(0.5*a, 0.5*a); float kk = 0.20;
+        dq *= (1.0 + kk*r2)/(1.0 + kk*rm); uv0 = dq/a + 0.5; }
+      // windscreen rain (first person, lower middle of the view)
+      vec2 roff = vec2(0.0); float wet = 0.0, dhl = 0.0;
+      if(fp > 0.5 && rain > 0.0){
+        // the drops sit on the windscreen itself: its outline on screen comes from the real mesh every frame
+        vec2 sz = max(wsRect.zw - wsRect.xy, vec2(1e-4)), lr = (vUv - wsRect.xy)/sz, L = vUv - wsRect.xy;
+        float m = step(0.0, lr.x)*step(lr.x, 1.0)*step(0.0, lr.y)*step(lr.y, 1.0)*(1.0 - smoothstep(0.80, 1.0, length(vec2((lr.x - 0.5)*2.0, lr.y*1.02))))*smoothstep(0.22, 0.36, lr.y);
+        vec4 d1 = drops(L, 22.0, time, 1.7), d2 = drops(L + 0.37, 38.0, time*1.3, 9.2), d3 = drops(L + 0.11, 60.0, time*0.7, 4.4);
+        roff = (d1.xy + d2.xy*0.8 + d3.xy*0.6)*m*rain; wet = max(d1.z, max(d2.z*0.8, d3.z*0.6))*m*rain; dhl = max(d1.w, max(d2.w*0.7, d3.w*0.5))*m*rain;
+      }
+      vec2 uvA = uv0 + roff;
+      vec2 c0 = vec2(0.5, 0.52), d = uvA - c0;
       float side = smoothstep(0.12, 0.5, abs(d.x)), up = smoothstep(0.30, 0.56, vUv.y), kz = amt*side*mix(0.25, 1.0, up);
       vec3 col = vec3(0.0); float ws = 0.0; float ca = 0.0016*dot(d, d)*4.0;
-      for(int i = 0; i < 10; i++){ float t = float(i)/9.0; float w = 1.0 - t*0.6; vec2 uv = vUv - d*t*kz*0.11;
+      for(int i = 0; i < 10; i++){ float t = float(i)/9.0; float w = 1.0 - t*0.6; vec2 uv = uvA - d*t*kz*0.11;
         col += vec3(texture2D(tScene, uv + d*ca).r, texture2D(tScene, uv).g, texture2D(tScene, uv - d*ca).b)*w; ws += w; if(kz < 0.002) { ws = w; break; } }
       col /= ws;
-      col += texture2D(tBloom, vUv).rgb*bloomK;
+      col += texture2D(tBloom, uv0).rgb*bloomK + texture2D(tStar, uv0).rgb;
+      col *= 1.0 - wet*0.55;                                                 // dark rims of the drops
+      col += vec3(1.0, 0.9, 0.75)*dhl*0.5;                                  // highlights
       col *= expo;
       col = aces(col);
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -2595,7 +2651,7 @@ const CITYFX = !CITY ? null : (() => {
       float gr = fract(sin(dot(vUv*res + fract(time)*91.7, vec2(12.9898, 78.233)))*43758.5453);
       col += (gr - 0.5)*0.028;
       gl_FragColor = vec4(col, 1.0); }`,
-    { tScene:{ value:sceneRT.texture }, tBloom:{ value:mips[0].texture }, amt:{ value:0 }, time:{ value:0 }, bloomK:{ value:0.42 }, expo:{ value:1.35 }, res:{ value:new THREE.Vector2(1, 1) } });
+    { tScene:{ value:sceneRT.texture }, tBloom:{ value:mips[0].texture }, tStar:{ value:starRT.texture }, amt:{ value:0 }, time:{ value:0 }, bloomK:{ value:0.42 }, expo:{ value:1.35 }, res:{ value:new THREE.Vector2(1, 1) }, fp:{ value:0 }, rain:{ value:1 }, spd:{ value:0 }, wsRect:{ value:new THREE.Vector4(0, 0, 0, 0) } });
   const size = new THREE.Vector2(), clip = new THREE.Plane(new V3(0, 1, 0), 1e7);
   renderer.clippingPlanes = [clip];      // always one plane: no shader switching between the passes
   const rCam = new THREE.PerspectiveCamera(), _p = new V3(), _t = new V3(), _u = new V3(), _dir = new V3();
@@ -2604,6 +2660,7 @@ const CITYFX = !CITY ? null : (() => {
     renderer.getDrawingBufferSize(size);
     sceneRT.setSize(size.x, size.y); reflRT.setSize(Math.max(4, size.x >> 1), Math.max(4, size.y >> 1));
     let w = size.x >> 1, h = size.y >> 1; for(const m of mips){ m.setSize(Math.max(2, w), Math.max(2, h)); w >>= 1; h >>= 1; }
+    starRT.setSize(Math.max(2, size.x >> 1), Math.max(2, size.y >> 1));
     finM.uniforms.res.value.copy(size);
   }
   resize();
@@ -2632,9 +2689,18 @@ const CITYFX = !CITY ? null : (() => {
     renderer.setRenderTarget(sceneRT); renderer.clear(); renderer.render(scene, camera);
     // bloom chain
     preM.uniforms.tSrc.value = sceneRT.texture; preM.uniforms.ts.value.set(1/size.x, 1/size.y); pass(preM, mips[0]);
+    starM.uniforms.tSrc.value = mips[0].texture; starM.uniforms.ts.value.set(1/mips[0].width, 1/mips[0].height); pass(starM, starRT);
     for(let i = 1; i < MIPS; i++){ downM.uniforms.tSrc.value = mips[i - 1].texture; downM.uniforms.ts.value.set(1/mips[i - 1].width, 1/mips[i - 1].height); pass(downM, mips[i]); }
     for(let i = MIPS - 1; i > 0; i--){ upM.uniforms.tSrc.value = mips[i].texture; upM.uniforms.ts.value.set(1/mips[i].width, 1/mips[i].height); upM.uniforms.k.value = 1.0; pass(upM, mips[i - 1], false); }
-    finM.uniforms.amt.value = amt; finM.uniforms.time.value = G.t; pass(finM, null);
+    finM.uniforms.amt.value = amt; finM.uniforms.time.value = G.t; finM.uniforms.fp.value = G.cam === 0 && G.phase === 'ride' ? 1 : 0; finM.uniforms.spd.value = G.bike ? Math.abs(G.bike.state.v) : 0;
+    // where the windscreen is on screen right now (projected from its mesh), for the rain drops
+    const B = G.bike; if(B){ if(B.wsMesh === undefined){ B.wsMesh = null; B.root.traverse(o => { if(o.isMesh && /Windshield/.test(o.name)) B.wsMesh = o; }); if(B.wsMesh) B.wsMesh.geometry.computeBoundingBox(); }
+      const W = B.wsMesh, r = finM.uniforms.wsRect.value; r.set(0, 0, 0, 0);
+      if(W){ const bb = W.geometry.boundingBox; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, ok = true;
+        for(let k = 0; k < 8; k++){ _wv.set(k & 1 ? bb.max.x : bb.min.x, k & 2 ? bb.max.y : bb.min.y, k & 4 ? bb.max.z : bb.min.z).applyMatrix4(W.matrixWorld).project(camera);
+          if(_wv.z > 1) ok = false; x0 = Math.min(x0, _wv.x); x1 = Math.max(x1, _wv.x); y0 = Math.min(y0, _wv.y); y1 = Math.max(y1, _wv.y); }
+        if(ok) r.set(x0*0.5 + 0.5, y0*0.5 + 0.5, x1*0.5 + 0.5, y1*0.5 + 0.5); } }
+    pass(finM, null);
   }
   return { render, resize };
 })();
@@ -2866,8 +2932,15 @@ function cameraStep(dt){
     let dyaw = ((ty - yaw) % (2*Math.PI) + 3*Math.PI) % (2*Math.PI) - Math.PI;
     yaw += dyaw*smooth(G.glance)*0.45; pitch = lerp(pitch, tp, smooth(G.glance)*0.4);
   } else G.glance = Math.max(0, (G.glance || 0) - dt*2);
-  camera.rotation.set(pitch, yaw, s.lean*0.7 + (s.footLeanS || 0)*0.15);
-  camera.near = 0.05; camera.fov = 86 + clamp((av - 30)/60, 0, 1)*6; camera.updateProjectionMatrix();
+  let roll = s.lean*0.7 + (s.footLeanS || 0)*0.15;
+  if(CITY){ // a chest-mounted action cam: engine buzz that rises with the revs, plus the road under the tyres
+    const t = G.t, rv = S.engineOn ? 0.35 + 0.65*clamp(S.rpm/14000, 0, 1) : 0, road = clamp(av/30, 0, 1);
+    camera.position.y += (Math.sin(t*151.0) + Math.sin(t*97.3)*0.6)*0.0011*rv + (Math.sin(t*7.7) + Math.sin(t*12.9)*0.5 + Math.sin(t*3.1)*0.4)*0.0016*road;
+    camera.position.x += Math.sin(t*133.0 + 1.3)*0.0008*rv;
+    pitch += (Math.sin(t*8.9) + Math.sin(t*14.3)*0.5)*0.0018*road + Math.sin(t*141.0)*0.0009*rv; roll += Math.sin(t*5.3)*0.0022*road;
+  }
+  camera.rotation.set(pitch, yaw, roll);
+  camera.near = 0.05; camera.fov = (CITY ? 98 : 86) + clamp((av - 30)/60, 0, 1)*6; camera.updateProjectionMatrix();
 }
 function frame(){
   requestAnimationFrame(frame);
