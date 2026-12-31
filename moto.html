@@ -1406,9 +1406,9 @@ function placeBike(B){
   B.root.rotation.set(0, s.h + Math.PI, 0);
   B.lean.rotation.set(0, 0, s.lean + s.stand*s.standLean + (B.remote ? 0 : (s.footLeanS || 0)));
   // pitch: wheelie about the rear contact, dive / stoppie about the front
-  const p = s.pitch, piv = p >= 0 ? 0.75 + 0.0 : -0.75;
-  B.pitchPivot.position.set(0, 0, piv); B.inner.position.set(0, -s.dive, -piv);
-  B.pitchPivot.rotation.set(p >= 0 ? p : p, 0, 0);
+  const sp = s.susp || 0, p = s.pitch, piv = p >= 0 ? 0.75 + 0.0 : -0.75;
+  B.pitchPivot.position.set(0, 0, piv); B.inner.position.set(0, -s.dive - sp*0.35, -piv);
+  B.pitchPivot.rotation.set(p - (p >= 0 ? sp*0.55 : 0), 0, 0); // suspension compression dips the nose
   B.steer.quaternion.setFromAxisAngle(STEER_AXIS, s.steer);
   B.fw.rotation.x = s.wf; B.rw.rotation.x = s.wr;
   B.stand.rotation.set(s.stand*1.62, 0, s.stand*0.32);
@@ -1774,7 +1774,7 @@ const G = { phase:'menu', bike:null, cam:store.get('cam', 0), t:0, act:null, ste
 const FOOT = { x:174.6, z:59.9, y:PAD.y, h:0, pitch:-0.15, bob:0 };
 const S = { // the bike you ride
   keyOn:false, keyOnAt:-99, engineOn:false, stalled:false, cranking:0, crankNeed:1, rpm:0, gear:0, clutch:0, thr:0, thrIn:0, bf:0, br:0, fuel:1.6, coolant:21, odo:3412.3, trip:0, tc:store.get('tc', true), tcActive:false, autoClutch:store.get('ac', true),
-  shiftCut:0, lastShift:0, limiter:0, v:0, capOpen:false, nozzleIn:false, filled:0, leanIn:0, wheelie:0, onStand:true
+  shiftCut:0, lastShift:0, limiter:0, v:0, capOpen:false, nozzleIn:false, filled:0, leanIn:0, wheelie:0, wheelieIn:0, onStand:true
 };
 const STEPS = [
   ['Get on the R1', 'E'],
@@ -2309,10 +2309,13 @@ function bikeStep(dt, B, inp){
   S.tcActive = false;
   if(drive > driveMax){ if(S.tc){ tcCut = clamp((drive - driveMax)/drive + 0.05, 0, 1); S.tcActive = true; drive = driveMax; } else { s.spin = (s.spin || 0) + dt*3; drive = driveMax*0.85; } }
   else s.spin = Math.max(0, (s.spin || 0) - dt*4);
-  if(S.tc && s.pitch > 4*DEG){ tcCut = Math.max(tcCut, clamp((s.pitch - 4*DEG)/(8*DEG), 0, 1)); S.tcActive = true; }
+  // Space / ○ above 100 km/h: hold a wheelie (instead of the rear brake); keeps going down to 55 km/h once up
+  const wHold = (K.Space || GP.rear > 0.5) && G.phase === 'ride' && (v > 27.8 || (S.wheelieIn > 0.4 && v > 15));
+  S.wheelieIn += ((wHold ? 1 : 0) - S.wheelieIn)*Math.min(1, dt*(wHold ? 3 : 6));
+  if(S.tc && s.pitch > 4*DEG && S.wheelieIn < 0.1){ tcCut = Math.max(tcCut, clamp((s.pitch - 4*DEG)/(8*DEG), 0, 1)); S.tcActive = true; }
   S.tcCut = S.tcCut ? lerp(S.tcCut, tcCut, Math.min(1, dt*20)) : tcCut;
   // brakes (ABS keeps the wheels turning; the front can't lift the rear more than a little)
-  const bf = inp.bf, br = inp.br;
+  const bf = inp.bf, br = S.wheelieIn > 0.05 ? 0 : inp.br;
   const absF = Math.min(mu*Nf + mu*P.m*Math.abs(aPrev)*P.h/P.L*0.6, P.m*g*1.12) * Math.sqrt(Math.max(0.05, 1 - latUse*latUse));
   let Fb = bf*Math.min(P.m*g*1.18, absF) + br*Math.min(P.m*g*0.42, mu*Nr*0.95);
   // cornering ABS: front + rear together never ask for more grip than the tyres have left after the lean
@@ -2336,7 +2339,11 @@ function bikeStep(dt, B, inp){
   const I = P.m*(P.h*P.h + P.b*P.b)*1.15;
   const cg_h = P.h*Math.cos(s.pitch) + P.b*Math.sin(s.pitch), cg_b = P.b*Math.cos(s.pitch) - P.h*Math.sin(s.pitch);
   const tq = drive*cg_h - P.m*g*cg_b;
-  if(s.pitch > 0 || tq > 0){ s.pitchV += tq/I*dt; s.pitchV *= 1 - dt*1.2; s.pitch += s.pitchV*dt; if(s.pitch < 0){ s.pitch = 0; if(s.pitchV < -1.2) sfx.thud(Math.min(0.8, -s.pitchV*0.25)); s.pitchV = 0; } }
+  const wq = S.wheelieIn > 0.01 ? S.wheelieIn*(P.m*g*cg_b/I - drive*cg_h/I*0.85 + 18*(22*DEG - s.pitch) - 7*s.pitchV) : 0; // balance point ~22°: the rider feathers the throttle to hold it
+  if(s.pitch > 0 || tq > 0 || wq > 0){ s.pitchV += (tq/I + wq)*dt; s.pitchV *= 1 - dt*1.2; s.pitch += s.pitchV*dt;
+    if(s.pitch < 0){ s.pitch = 0; if(s.pitchV < -0.25){ s.suspV = (s.suspV || 0) + Math.min(1.5, -s.pitchV*0.55); sfx.thud(Math.min(0.9, -s.pitchV*0.3)); } s.pitchV = 0; } }
+  // fork and shock as a spring-damper: the front landing compresses it and it settles in a couple of bounces
+  s.suspV = (s.suspV || 0) + (-170*(s.susp || 0) - 10*(s.suspV || 0))*dt; s.susp = clamp((s.susp || 0) + s.suspV*dt, -0.04, 0.11);
   if(s.pitch > 72*DEG){ startCrash('Looped it'); return; }
   // fork dive and squat (visual)
   const diveT = clamp(-s.aLong/(g*1.1), -0.3, 1)*0.045;
@@ -2722,7 +2729,7 @@ function rideStep(dt){
   // right = lean right; our lean angle is + to the left
   S.leanIn += (-leanIn - S.leanIn)*Math.min(1, dt*(Math.abs(-leanIn) > Math.abs(S.leanIn) ? 3.2 : 4.5));
   const canRide = G.step >= 8 && !G.act;
-  S.thrIn = canRide || G.step === 8 || G.step === 7 ? Math.max(K.KeyW ? 1 : 0, GP.thr, TC.thr) : 0;
+  S.thrIn = (canRide || G.step === 8 || G.step === 7 ? Math.max(K.KeyW ? 1 : 0, GP.thr, TC.thr) : 0)*(1 - smooth(G.restR || 0)); // only once the right hand is back on the grip
   if(G.act) S.thrIn = 0;
   const inp = { lean: S.leanIn, bf: Math.max(K.KeyS ? 1 : 0, GP.brk, TC.brake), br: Math.max(K.Space ? 1 : 0, GP.rear, TC.brake*0.6) }; // phone BRAKE works both brakes
   if(G.step < 8) { inp.bf = 1; inp.lean = 0; }
@@ -2767,16 +2774,27 @@ function rideStep(dt){
   } else if(G.keyInIgn || S.keyOn){ placeKey(B, P_IGN, S.keyOn ? Math.PI/2*0.9 : 0, 1); }
   if(G.step === 7 && (K.KeyR || GP.starter || TC.start) && !S.engineOn) POSE.rightMode = 'grip';
   // waiting with the electrics on: both hands rest on the tank; they go to the bars when you press the starter
-  { const restOK = G.restMode && !G.handsUp && !S.engineOn && av < 0.5;
-    const up = restOK ? 1/0.7 : -1/0.32;
-    G.restL = clamp((G.restL || 0) + up*dt, 0, 1);
-    G.restR = clamp((G.restR || 0) + (restOK && !G.act && S.keyOn ? 1/0.7 : -1/0.32)*dt, 0, 1);
-    if(G.restL > 0){ const u = smooth(G.restL), T = tankRest(B, -1); POSE.leftT = wpos(B.gripL, new V3()).lerp(bikeLocalToWorld(B, _e.copy(T.wrist), new V3()), u); POSE.leftU = u;
-      POSE.leftFwd.copy(T.fwd); POSE.leftLat.copy(T.lat); if(u > 0.45) POSE.leftMode = 'flat'; }
-    if(G.restR > 0){ const u = smooth(G.restR), T = tankRest(B, 1); POSE.rightT = wpos(B.gripR, new V3()).lerp(bikeLocalToWorld(B, _e.copy(T.wrist), new V3()), u); POSE.rightU = u;
-      POSE.rightFwd.copy(T.fwd); POSE.rightLat.copy(T.lat); if(u > 0.45) POSE.rightMode = 'flat'; }
+  { // hands resting on the tank: while waiting with the electrics on, and whenever the bike sits stopped with nothing pressed
+    const initRest = G.restMode && !G.handsUp && !S.engineOn && av < 0.5;
+    const idle = S.engineOn && G.phase === 'ride' && !G.act && av < 0.25 && S.thrIn < 0.02 && !(K.KeyW || K.KeyS || K.Space || K.KeyA || K.KeyD || K.ArrowLeft || K.ArrowRight || K.KeyR)
+      && GP.thr < 0.02 && GP.brk < 0.05 && GP.rear < 0.05 && Math.abs(GP.lx) < 0.12 && !TC.gas && !TC.brake && !TC.left && !TC.right;
+    G.idleT = idle ? (G.idleT || 0) + dt : 0;
+    const want = initRest || G.idleT > 0.8, T_GO = 0.9, T_BACK = 0.75;
+    G.restL = G.restL || 0; G.restR = G.restR || 0;
+    if(want){ // to the tank: the left hand lets go first, the right follows half way
+      G.restL = clamp(G.restL + dt/T_GO, 0, 1);
+      if((initRest ? (!G.act && S.keyOn) : true) && G.restL > 0.5) G.restR = clamp(G.restR + dt/T_GO, 0, 1);
+    } else {  // to the bars: the right hand goes first (throttle), the left follows half way
+      G.restR = clamp(G.restR - dt/T_BACK, 0, 1);
+      if(G.restR < 0.5) G.restL = clamp(G.restL - dt/T_BACK, 0, 1);
+    }
+    const arc = u => bikeDirToWorld(B, new V3(0, 1, 0.25), new V3()).normalize().multiplyScalar(Math.sin(Math.PI*u)*0.075); // hands lift a little on the way, they don't slide through the tank
+    if(G.restL > 0){ const u = smooth(G.restL), T = tankRest(B, -1); POSE.leftT = wpos(B.gripL, new V3()).lerp(bikeLocalToWorld(B, _e.copy(T.wrist), new V3()), u).add(arc(u)); POSE.leftU = u;
+      POSE.leftFwd.copy(T.fwd); POSE.leftLat.copy(T.lat); if(u > 0.55) POSE.leftMode = 'flat'; else if(u > 0.15) POSE.leftMode = 'open'; }
+    if(G.restR > 0){ const u = smooth(G.restR), T = tankRest(B, 1); POSE.rightT = wpos(B.gripR, new V3()).lerp(bikeLocalToWorld(B, _e.copy(T.wrist), new V3()), u).add(arc(u)); POSE.rightU = u;
+      POSE.rightFwd.copy(T.fwd); POSE.rightLat.copy(T.lat); if(u > 0.55) POSE.rightMode = 'flat'; else if(u > 0.15) POSE.rightMode = 'open'; }
     POSE.sitUp = smooth(Math.max(G.restL, G.restR));
-    if(G.restR > 0.5 && !G.act) G.lookAt = LOOK_TANK; // looking down at the tank and the dash while waiting
+    if(initRest && G.restR > 0.5 && !G.act) G.lookAt = LOOK_TANK; // looking down at the tank and the dash while waiting
   }
   POSE.thumb = S.engineOn ? Math.max(0, (POSE.thumb || 0) - dt/0.15) : (G.thumb || 0);
   if(B.killSw && B.killP0){ B.killSw.position.copy(B.killP0); B.killSw.position.y -= 0.0025*POSE.thumb; }
