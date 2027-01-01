@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Dust Yard GT3 RS — Race Day</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0d10;color:#e9eef3;font-family:'Saira Condensed',system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.hide{display:none!important}
+/* menu */
+#menu{position:fixed;inset:0;z-index:30;display:flex;align-items:center;justify-content:flex-start;padding:4vh 5vw;background:linear-gradient(90deg,rgba(8,10,13,.88) 0%,rgba(8,10,13,.55) 42%,rgba(8,10,13,0) 70%);overflow-y:auto}
+#menu .card{width:min(440px,92vw)}
+#menu h1{margin:0;font-size:60px;font-weight:900;letter-spacing:.04em;line-height:.9}
+#menu h1 span{color:#ffcc00;display:block;font-size:.62em;letter-spacing:.12em}
+#menu .sub{font-family:'JetBrains Mono',monospace;font-size:13px;color:#a9b3bc;margin:12px 0 18px;line-height:1.5}
+#menu button{display:block;width:100%;margin:8px 0;padding:14px 16px;border:0;border-radius:10px;font:800 22px 'Saira Condensed',sans-serif;letter-spacing:.1em;color:#0b0d10;background:#ffcc00;cursor:pointer;text-align:left}
+#menu button.alt{background:#1c232b;color:#e9eef3;border:1px solid #33404c}
+#menu button:disabled{opacity:.45;cursor:wait}
+#menu button small{display:block;font:500 13px 'JetBrains Mono',monospace;letter-spacing:0;opacity:.75;margin-top:2px}
+#menu .laps{display:flex;gap:8px;margin:6px 0 10px}
+#menu .laps button{margin:0;padding:8px 0;text-align:center;font-size:17px;background:#1c232b;color:#cfd6dc;border:1px solid #33404c}
+#menu .laps button.sel{background:#e9eef3;color:#0b0d10}
+#menu .keys{font-family:'JetBrains Mono',monospace;font-size:12.5px;color:#9aa5af;line-height:1.75;margin-top:14px}
+#menu .keys b{color:#e9eef3;font-weight:700}
+#menu a{color:#8fb8ff;text-decoration:none;font-size:15px;display:inline-block;margin-top:14px}
+#loadWrap{height:4px;background:#222a33;border-radius:2px;overflow:hidden;margin:4px 0 8px}
+#loadBar{height:100%;width:0;background:#ffcc00;transition:width .2s}
+#loadTxt{font-family:'JetBrains Mono',monospace;font-size:12px;color:#8d98a3}
+/* HUD */
+#hud{position:fixed;inset:0;z-index:10;pointer-events:none}
+.panel{position:absolute;background:rgba(10,12,15,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.08);border-radius:12px}
+#dash{right:22px;bottom:22px;width:250px;padding:12px 16px 14px}
+#spd{font:900 64px 'Saira Condensed',sans-serif;line-height:.9;letter-spacing:.02em}
+#dash .u{font:600 12px 'JetBrains Mono',monospace;color:#9aa5af;margin-left:4px}
+#gearBox{position:absolute;right:16px;top:10px;text-align:center}
+#gear{font:900 58px 'Saira Condensed',sans-serif;line-height:.9;color:#ffcc00}
+#gmode{font:700 12px 'JetBrains Mono',monospace;color:#9aa5af}
+#rpm{height:8px;border-radius:4px;background:#1c232b;margin-top:10px;overflow:hidden}
+#rpmbar{height:100%;width:0;background:linear-gradient(90deg,#3ad07a 0%,#ffcc00 70%,#ff3b30 100%)}
+#leds{display:flex;gap:5px;margin-top:8px}
+#leds i{flex:1;height:7px;border-radius:2px;background:#20262d}
+#leds i.on:nth-child(-n+4){background:#3ad07a}#leds i.on:nth-child(n+5){background:#ffcc00}#leds i.on:nth-child(n+8){background:#ff3b30}
+#leds i.blink{animation:bl .12s steps(2) infinite}@keyframes bl{50%{background:#1a1f25}}
+#info{left:22px;top:20px;padding:10px 14px;display:flex;gap:18px}
+#info div{font:600 11px 'JetBrains Mono',monospace;color:#9aa5af;letter-spacing:.06em}
+#info b{display:block;font:800 26px 'Saira Condensed',sans-serif;color:#fff;letter-spacing:.02em;line-height:1}
+#tower{position:absolute;left:22px;top:96px;font:700 14px 'Saira Condensed',sans-serif;letter-spacing:.05em}
+#tower div{background:rgba(10,12,15,.62);margin-bottom:3px;padding:3px 12px 3px 6px;border-radius:6px;width:130px}
+#tower div b{display:inline-block;width:22px;color:#ffcc00}
+#tower div.me{background:#ffcc00;color:#0b0d10}#tower div.me b{color:#0b0d10}
+#minimap{position:absolute;right:22px;top:20px;width:200px;height:200px;background:rgba(10,12,15,.45);border-radius:12px}
+#lightsHud{position:absolute;left:50%;top:8vh;transform:translateX(-50%);display:flex;gap:16px;transition:opacity .3s}
+#lightsHud i{width:42px;height:42px;border-radius:50%;background:#2a0d0d;border:3px solid #111;box-shadow:inset 0 0 8px #000}
+#lightsHud i.on{background:radial-gradient(circle,#ff6a5a 0%,#ff1a0a 55%,#a00 100%);box-shadow:0 0 24px #ff2a1a}
+#toast{position:absolute;left:50%;top:22vh;transform:translateX(-50%);text-align:center;transition:opacity .35s;opacity:0}
+#toast b{display:block;font:900 44px 'Saira Condensed',sans-serif;letter-spacing:.08em;text-shadow:0 2px 16px rgba(0,0,0,.6)}
+#toast small{display:block;font:600 14px 'JetBrains Mono',monospace;color:#dfe5ea;text-shadow:0 1px 8px #000}
+#wrong{position:absolute;left:50%;top:36vh;transform:translateX(-50%);font:900 40px 'Saira Condensed',sans-serif;color:#ff3b30;letter-spacing:.1em;display:none;text-shadow:0 2px 12px #000}
+/* results */
+#results{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;background:rgba(8,10,13,.72)}
+#results .card{background:#11161b;border:1px solid #2a343e;border-radius:14px;padding:22px 26px;min-width:min(440px,92vw)}
+#results h2{margin:0 0 12px;font:900 40px 'Saira Condensed',sans-serif;letter-spacing:.06em;color:#ffcc00}
+#resTable{width:100%;border-collapse:collapse;font:600 15px 'JetBrains Mono',monospace}
+#resTable td,#resTable th{padding:6px 8px;text-align:left;border-bottom:1px solid #222b34}
+#resTable th{color:#8d98a3;font-size:12px}#resTable tr.me td{color:#ffcc00}
+#results button{margin:14px 8px 0 0;padding:11px 18px;border:0;border-radius:9px;font:800 18px 'Saira Condensed',sans-serif;letter-spacing:.1em;cursor:pointer;background:#ffcc00;color:#0b0d10}
+#results button.alt{background:#1c232b;color:#e9eef3}
+/* phone controls */
+#touch{position:fixed;inset:0;z-index:20;pointer-events:none;display:none}
+body.touch #touch{display:block}
+#touch .tb{position:absolute;pointer-events:auto;touch-action:none;display:flex;align-items:center;justify-content:center;font:800 15px 'Saira Condensed',sans-serif;letter-spacing:.1em;color:#fff;background:rgba(14,18,24,.42);border:2px solid rgba(255,255,255,.28);border-radius:50%}
+#touch .tb.on{background:rgba(255,204,0,.55)}
+#tLeft{left:max(18px,env(safe-area-inset-left));bottom:26px;width:94px;height:94px}
+#tRight{left:calc(max(18px,env(safe-area-inset-left)) + 108px);bottom:26px;width:94px;height:94px}
+#tGas{right:max(18px,env(safe-area-inset-right));bottom:26px;width:108px;height:108px;border-color:rgba(80,220,120,.6)!important}
+#tBrake{right:calc(max(18px,env(safe-area-inset-right)) + 122px);bottom:26px;width:90px;height:90px;border-color:rgba(255,90,80,.6)!important}
+#tCam{right:calc(max(18px,env(safe-area-inset-right)) + 212px);top:16px;width:50px;height:50px;font-size:12px!important}
+#tReset{right:calc(max(18px,env(safe-area-inset-right)) + 270px);top:16px;width:50px;height:50px;font-size:12px!important}
+body.touch #dash{bottom:auto;top:230px;right:22px;width:190px;transform:scale(.8);transform-origin:top right}
+@media (max-height:540px){ #menu h1{font-size:40px} #menu .keys{display:none} #minimap{width:150px;height:150px} body.touch #dash{top:180px} }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="menu"><div class="card">
+  <h1>DUST YARD<span>GT3 RS · RACE DAY</span></h1>
+  <div class="sub">Porsche 911 GT3 RS · 4.0 flat-six · 9,000 rpm<br>Dust Yard Ring · day race</div>
+  <div id="loadWrap"><div id="loadBar"></div></div>
+  <div id="loadTxt">Building the circuit…</div>
+  <button data-start="race" disabled>RACE<small>you + 5 cars · lights-out start</small></button>
+  <div class="laps"><button data-laps="3" class="sel">3 LAPS</button><button data-laps="5">5 LAPS</button><button data-laps="10">10 LAPS</button></div>
+  <button data-start="trial" class="alt" disabled>TIME TRIAL<small>alone on track · chase your best lap</small></button>
+  <div class="keys"><b>W/S</b> gas · brake &nbsp; <b>A/D</b> steer &nbsp; <b>C</b> camera<br><b>Q/E</b> gears (manual) &nbsp; <b>M</b> auto/manual &nbsp; <b>T</b> traction control<br><b>R</b> back on track &nbsp; <b>Esc</b> menu &nbsp; · controller: R2/L2, stick, R1/L1</div>
+  <a href="/">← Dust Yard</a>
+</div></div>
+<div id="hud" class="hide">
+  <div id="info" class="panel"><div>POS<b id="pos">–</b></div><div>LAP<b id="lap">–</b></div><div>TIME<b id="ltime">0:00.000</b></div><div>BEST<b id="lbest">—</b></div></div>
+  <div id="tower"></div>
+  <canvas id="minimap" width="400" height="400"></canvas>
+  <div id="dash" class="panel"><span id="spd">0</span><span class="u">KM/H</span>
+    <div id="gearBox"><div id="gear">1</div><div id="gmode">A</div></div>
+    <div id="rpm"><div id="rpmbar"></div></div>
+    <div id="leds"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+  <div id="lightsHud"><i></i><i></i><i></i><i></i><i></i></div>
+  <div id="toast"></div>
+  <div id="wrong">WRONG WAY</div>
+</div>
+<div id="results" class="hide"><div class="card"><h2 id="resTitle">FINISHED</h2><table id="resTable"></table><button id="againBtn">RACE AGAIN</button><button id="menuBtn" class="alt">MENU</button></div></div>
+<div id="touch"><div class="tb" id="tLeft">◀</div><div class="tb" id="tRight">▶</div><div class="tb" id="tBrake">BRAKE</div><div class="tb" id="tGas">GAS</div><div class="tb" id="tCam">CAM</div><div class="tb" id="tReset">RESET</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/meshopt_decoder.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/BufferGeometryUtils.js"></script>
+<script src="gt3/core.js"></script>
+<script src="gt3/track.js"></script>
+<script src="gt3/world.js"></script>
+<script src="gt3/fx.js"></script>
+<script src="gt3/car.js"></script>
+<script src="gt3/audio.js"></script>
+<script src="gt3/main.js"></script>
+</body>
+</html>
