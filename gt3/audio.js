@@ -30,7 +30,7 @@ const SFX = (() => {
     E.gains[5].gain.setTargetAtTime(0.03 + thr*0.12*(rpm/9000), t, 0.05);
   }
   function init(){
-    if(ctx) return; ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if(ctx){ if(ctx.state === "suspended") ctx.resume(); return; } ctx = new (window.AudioContext || window.webkitAudioContext)();
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(ctx.destination);
     master = ctx.createGain(); master.gain.value = 0.8; master.connect(comp);
     eng = makeEngine(master, 0.55);

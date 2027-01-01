@@ -17,6 +17,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#0b0d10;color:#e9eef3;
 #menu h1 span{color:#ffcc00;display:block;font-size:.62em;letter-spacing:.12em}
 #menu .sub{font-family:'JetBrains Mono',monospace;font-size:13px;color:#a9b3bc;margin:12px 0 18px;line-height:1.5}
 #menu button{display:block;width:100%;margin:8px 0;padding:14px 16px;border:0;border-radius:10px;font:800 22px 'Saira Condensed',sans-serif;letter-spacing:.1em;color:#0b0d10;background:#ffcc00;cursor:pointer;text-align:left}
+#menu button.padfocus,#results button.padfocus{outline:3px solid #fff;outline-offset:3px;transform:translateX(6px)}
+#menu button{transition:transform .12s}
+.padhint{display:none;font:600 12.5px 'JetBrains Mono',monospace;color:#ffcc00;margin-top:10px}body.pad .padhint{display:block}
 #menu button.alt{background:#1c232b;color:#e9eef3;border:1px solid #33404c}
 #menu button:disabled{opacity:.45;cursor:wait}
 #menu button small{display:block;font:500 13px 'JetBrains Mono',monospace;letter-spacing:0;opacity:.75;margin-top:2px}
@@ -94,6 +97,7 @@ body.touch #dash{bottom:auto;top:230px;right:22px;width:190px;transform:scale(.8
   <div class="laps"><button data-laps="3" class="sel">3 LAPS</button><button data-laps="5">5 LAPS</button><button data-laps="10">10 LAPS</button></div>
   <button data-start="trial" class="alt" disabled>TIME TRIAL<small>alone on track · chase your best lap</small></button>
   <div class="keys"><b>W/S</b> gas · brake &nbsp; <b>A/D</b> steer &nbsp; <b>C</b> camera<br><b>Q/E</b> gears (manual) &nbsp; <b>M</b> auto/manual &nbsp; <b>T</b> traction control<br><b>R</b> back on track &nbsp; <b>Esc</b> menu &nbsp; · controller: R2/L2, stick, R1/L1</div>
+  <div class="padhint">🎮 Controller ready · ✕ select · d-pad move · R2 gas · L2 brake · R1/L1 gears · △ camera · □ reset · SELECT auto/manual · OPTIONS menu</div>
   <a href="/">← Dust Yard</a>
 </div></div>
 <div id="hud" class="hide">

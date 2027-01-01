@@ -15,10 +15,15 @@ function pollPad(){
   GP.on = true; const ax = gp.axes[0] || 0; GP.steer = Math.abs(ax) > 0.08 ? -Math.sign(ax)*Math.pow((Math.abs(ax) - 0.08)/0.92, 1.4) : 0;
   GP.thr = gp.buttons[7] ? gp.buttons[7].value : 0; GP.brk = gp.buttons[6] ? gp.buttons[6].value : 0;
   const pressed = i => gp.buttons[i] && gp.buttons[i].pressed && !GP.prev[i];
-  if(pressed(5)) onKey('KeyE'); if(pressed(4)) onKey('KeyQ'); if(pressed(3)) onKey('KeyC'); if(pressed(1)) onKey('KeyR'); if(pressed(9)) onKey('Escape');
+  if(!GP.was){ GP.was = true; toast('CONTROLLER CONNECTED', 'R2 gas · L2 brake · stick steer · R1/L1 gears · △ camera', 3); document.body.classList.add('pad'); }
+  if(menuOpen()){ padMenu(gp, pressed); GP.prev = gp.buttons.map(b => b.pressed); GP.steer = GP.thr = GP.brk = 0; return; }
+  if(pressed(5)) onKey('KeyE'); if(pressed(4)) onKey('KeyQ'); if(pressed(3)) onKey('KeyC'); if(pressed(1) || pressed(2)) onKey('KeyR'); if(pressed(9)) onKey('Escape');
+  if(pressed(8)) onKey('KeyM'); if(pressed(12)) onKey('KeyT');
   GP.prev = gp.buttons.map(b => b.pressed);
 }
 const TC = { left:0, right:0, gas:0, brake:0, steer:0, thr:0 };
+// browsers only start sound after a click, tap or key press (a controller button doesn't count)
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => addEventListener(ev, () => { try{ SFX.init(); }catch(e){} }, { passive:true }));
 function setupTouch(){
   if(!TOUCH) return; document.body.classList.add('touch');
   const hold = (id, on, off) => { const el = $(id); const dn = e => { e.preventDefault(); try{ el.setPointerCapture(e.pointerId); }catch(_){} el.classList.add('on'); on(); };
@@ -27,6 +32,23 @@ function setupTouch(){
   hold('tLeft', () => TC.left = 1, () => TC.left = 0); hold('tRight', () => TC.right = 1, () => TC.right = 0);
   hold('tGas', () => TC.gas = 1, () => TC.gas = 0); hold('tBrake', () => TC.brake = 1, () => TC.brake = 0);
   hold('tCam', () => onKey('KeyC')); hold('tReset', () => onKey('KeyR'));
+}
+/* controller in the menus: d-pad / stick to move, ✕ to press, ○ back */
+const menuOpen = () => !$('menu').classList.contains('hide') || !$('results').classList.contains('hide');
+let padSel = 0, padMoveT = 0;
+function padItems(){ const root = !$('results').classList.contains('hide') ? $('results') : $('menu');
+  return [...root.querySelectorAll('button')].filter(b => !b.disabled && b.offsetParent !== null); }
+function padMenu(gp, pressed){
+  const items = padItems(); if(!items.length) return;
+  padSel = clamp(padSel, 0, items.length - 1);
+  const ay = gp.axes[1] || 0, ax = gp.axes[0] || 0; padMoveT -= 1/60;
+  let mv = 0; if(pressed(13) || pressed(15)) mv = 1; if(pressed(12) || pressed(14)) mv = -1;
+  if(!mv && padMoveT <= 0 && (Math.abs(ay) > 0.6 || Math.abs(ax) > 0.6)){ mv = (Math.abs(ay) > Math.abs(ax) ? ay : ax) > 0 ? 1 : -1; padMoveT = 0.22; }
+  if(Math.abs(ay) < 0.3 && Math.abs(ax) < 0.3) padMoveT = 0;
+  if(mv){ padSel = (padSel + mv + items.length) % items.length; }
+  items.forEach((b, k) => b.classList.toggle('padfocus', k === padSel));
+  if(pressed(0)){ const b = items[padSel]; b.click(); padSel = b.dataset.laps ? padSel : 0; }
+  if(pressed(1) && !$('results').classList.contains('hide')) $('menuBtn').click();
 }
 function onKey(code){
   const P = G.player;
@@ -72,7 +94,7 @@ const prog = c => ((c.s - TRK.S0) % TRK.L + TRK.L) % TRK.L;
 function startRace(mode){
   SFX.init(); G.mode = mode; gridUp();
   G.envDirty = true; G.phase = 'grid'; G.lights = 0; G.lightT = 0; G.goT = 2.2 + 5*1 + 0.4 + rnd()*1.6; G.raceT = 0; G.results = null;
-  $('menu').classList.add('hide'); $('hud').classList.remove('hide'); $('results').classList.add('hide');
+  $('menu').classList.add('hide'); $('hud').classList.remove('hide'); $('results').classList.add('hide'); padSel = 0; document.querySelectorAll('.padfocus').forEach(b => b.classList.remove('padfocus'));
   WORLD.startLights.forEach(m => m.emissiveIntensity = 0);
   if(mode === 'trial'){ G.phase = 'race'; G.raceT = 0; G.player.lapStart = 0; toast('TIME TRIAL', 'cross the line to start the lap · R back on track', 3); }
   else toast('RACE · ' + G.laps + ' LAPS', 'wait for the lights to go out', 3);
@@ -185,6 +207,7 @@ function frame(){
   const now = performance.now(); let dt = Math.min(0.05, (now - lastT)/1000); lastT = now; if(FIXED_DT) dt = FIXED_DT;
   G.t += dt; G.frame++;
   skyMat.uniforms.time.value = G.t;
+  if(G.phase === 'menu') pollPad();
   if(G.player && G.phase !== 'load'){
     const P = G.player;
     if(G.phase !== 'menu'){
